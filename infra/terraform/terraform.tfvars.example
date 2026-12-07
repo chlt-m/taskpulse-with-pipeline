@@ -1,3 +1,18 @@
-# Copy to terraform.tfvars locally (NEVER commit real IP/values)
-aws_region = "ap-southeast-1"
-allowed_ssh_cidr = "YOUR_PUBLIC_IP/32"
+# Reference only — main stack is applied via GitHub Actions (see note.md).
+# Do NOT commit a real terraform.tfvars. Prefer GitHub Secrets / Variables.
+aws_region            = "ap-southeast-1"
+project_name          = "taskpulse"
+environment           = "shared"
+allowed_ssh_cidr      = "YOUR_PUBLIC_IP/32"
+ec2_key_name          = "YOUR_EC2_KEY_PAIR_NAME"
+instance_type         = "t3.medium"
+root_volume_size      = 40
+backup_bucket_name    = "taskpulse-db-backups-change-me-unique"
+backup_retention_days = 30
+ssm_parameter_prefix  = "/taskpulse"
+
+# Optional: pin EC2 to a specific AZ so the subnet stays stable
+# availability_zone = "ap-southeast-1a"
+
+# Optional: uncomment only if accessing Jenkins :8080 directly instead of SSH tunnel
+# allowed_admin_cidr = "YOUR_PUBLIC_IP/32"
