@@ -17,7 +17,7 @@
   - `APP_ENV`: `uat` หรือ `prod`
   - `LOG_LEVEL`: `info` หรือ `debug`
   - `DB_HOST`, `DB_PORT`, `DB_NAME`: ข้อมูลการเชื่อมต่อฐานข้อมูล PostgreSQL ของแต่ละฝั่ง
-  - `STATUS_SERVICE_URL`: URL ภายใน cluster ของ `status-service` (เช่น `http://status-service:8001`)
+  - `TASK_SERVICE_URL`: URL ภายใน cluster ของ `task-service` ที่ status service ใช้เรียกข้อมูล (เช่น `http://task-service:8000`)
 - **Sensitive Data (`Secret` — ไม่เก็บ plain text ใน Git):**
   - `DB_USER`, `DB_PASSWORD`: ชื่อผู้ใช้และรหัสผ่านของฐานข้อมูล PostgreSQL
 
@@ -69,7 +69,7 @@
    - **ArgoCD** ตรวจจับการเปลี่ยนแปลงของ manifest ใน Git และทำการ sync สถานะลงสู่ `k3s` cluster ใน namespace ที่สอดคล้องกัน (`uat` หรือ `prod`)
    - หากเกิดปัญหาหลัง deploy สามารถทำ **Rollback** ได้โดยการ revert commit ใน Git เพื่อให้ ArgoCD คืนค่ากลับไปยังเวอร์ชันก่อนหน้า
 4. **Traffic Routing & Observability:**
-   - **Traefik Ingress** แยกเส้นทางการเข้าถึงระหว่าง UAT และ Prod
+   - **ingress-nginx + cert-manager** แยก hostname UAT/Prod และออก HTTPS ผ่าน Let's Encrypt
    - **Prometheus + Loki + Grafana** เก็บ metrics และ logs ของระบบ พร้อมส่ง alert ไปยัง **Discord** เมื่อเกิดความผิดปกติ
 
 ---
@@ -79,6 +79,7 @@
 | Tool / Service | บทบาทในโปรเจกต์ | เหตุผลที่เลือกใช้ / Trade-off |
 | :--- | :--- | :--- |
 | **Terraform** | สร้างและจัดการ AWS infrastructure (EC2, Security Group, IAM Role, S3) | จัดการโครงสร้างพื้นฐานเป็นโค้ด (IaC) ทำซ้ำได้ และเก็บ `terraform.tfstate` บน S3 เพื่อความปลอดภัยและแชร์สถานะได้ |
+| **Cloudflare DNS** | ชี้ hostname จาก Cloudflare ไปยัง EC2 และ proxy HTTP/HTTPS ไปยัง ingress-nginx | แยก DNS ออกจาก AWS; ตั้ง DNS records ใน Cloudflare |
 | **Amazon EC2** | โฮสต์หลักสำหรับรัน `k3s` cluster และ workload ของโปรเจกต์ | เลือกใช้เครื่องเดียวขนาดเหมาะสมกับงบและเปิด/ปิดตามรอบการใช้งานเพื่อคุมเครดิตฟรี |
 | **Amazon S3** | เก็บ Terraform state และไฟล์สำรองฐานข้อมูล (PostgreSQL backup) | ต้นทุนต่ำ รองรับ versioning และ lifecycle policy สำหรับจัดการไฟล์ย้อนหลังอัตโนมัติ |
 | **Docker & Docker Hub** | แพ็กแอปพลิเคชันเป็น container และเก็บ image | มาตรฐานการแพ็กแอปให้รันเหมือนกันทุก environment และใช้พื้นที่ฟรีของ Docker Hub สำหรับโปรเจกต์ทดลอง |
@@ -86,7 +87,7 @@
 | **Gitleaks & Trivy** | สแกน secret ในโค้ด และสแกนช่องโหว่ของ dependency / container image | ทำงานไว ติดตั้งง่าย ไม่กินทรัพยากรหนักเท่าเครื่องมือสแกนขนาดใหญ่ เหมาะกับเครื่องเดียว |
 | **k3s** | Kubernetes distribution ขนาดกะทัดรัด | ใช้ทรัพยากร (CPU/RAM) น้อยกว่า Kubernetes มาตรฐาน เหมาะสำหรับรันบน EC2 เครื่องเดียว |
 | **ArgoCD** | ทำ GitOps CD ดึง state จาก Git ไป apply บน cluster | ทำให้ Git เป็น Single Source of Truth ตรวจสอบประวัติการเปลี่ยนแปลงและทำ rollback ได้ชัดเจน |
-| **Traefik Ingress** | จัดการ routing ของ HTTP/HTTPS traffic เข้าสู่ service ใน cluster | มาพร้อมกับ k3s ลดความซับซ้อนในการติดตั้ง ingress controller เพิ่มเติม |
+| **ingress-nginx + cert-manager** | จัดการ HTTP/HTTPS ingress และออก TLS certificate ผ่าน Let's Encrypt | ใช้ staging ทดสอบ HTTP-01 ก่อนเปลี่ยนไป production issuer |
 | **PostgreSQL** | ฐานข้อมูลหลักของระบบ | รองรับ transactional workload ได้ดี ใช้งานคู่กับ PVC และสคริปต์ `pg_dump` ส่งขึ้น S3 |
 | **Prometheus + Loki + Grafana** | เก็บ metrics (Prometheus), เก็บ logs (Loki) และแสดงผล/แจ้งเตือน (Grafana) | ครอบคลุมทั้ง metrics และ logs ในชุดเดียว และรองรับ webhook ไปยัง Discord ได้ง่าย |
 
@@ -110,19 +111,21 @@ taskpulse_with_pipeline/
 ├── Jenkinsfile                  # CI/DevSecOps pipeline (Milestone 5)
 ├── PLAN.md                      # แผน DevOps ภาพรวมทั้งโปรเจกต์ (Milestone 1-6)
 ├── plan_application.md          # แผนเฉพาะการพัฒนา Application & Local Docker (Phase 1)
-├── Readme.md                    # เอกสารภาพรวม โครงสร้างโปรเจกต์ และเครื่องมือที่ต้องใช้
+├── README.md                    # เอกสารภาพรวม โครงสร้างโปรเจกต์ และเครื่องมือที่ต้องใช้
 ├── services/                    # Source code ของแอปพลิเคชัน (แยกไป app-repo ได้ในภายหลัง)
 │   ├── task-ui/                 # Frontend (React + TS + Nginx Dockerfile)
 │   ├── task-service/            # Backend CRUD + PostgreSQL (FastAPI + Dockerfile + tests)
 │   └── status-service/          # Backend Summary (FastAPI + Dockerfile + tests)
 ├── infra/                       # โครงสร้างพื้นฐานและ GitOps (แยกไป infra-gitops-repo ได้ในภายหลัง)
-│   ├── terraform/               # IaC สำหรับ AWS: EC2, SG, IAM Role, S3 (Milestone 2)
-│   ├── gitops/                  # Kubernetes Manifests & ArgoCD (Milestone 3-4)
+│   ├── ansible/                 # Idempotent EC2/k3s bootstrap playbook and roles (Milestone 3)
+│   ├── terraform/               # IaC สำหรับ AWS: EC2, SG, IAM และ S3 (Milestone 2-3)
+│   ├── gitops/                  # Kubernetes manifests, ArgoCD, ESO, ingress and TLS (Milestone 3-4)
 │   │   ├── argocd/              # ArgoCD Application specs (uat, prod)
+│   │   ├── cluster/             # ClusterSecretStore, namespace policies and cert-manager templates
 │   │   ├── base/                # Base manifests ของแต่ละ service และ PostgreSQL
 │   │   └── overlays/            # Config/Ingress/Secret แยกตาม environment (uat / prod)
-│   ├── monitoring/              # Values & Alerting notes ของ Prometheus, Loki, Grafana (Milestone 6)
-│   └── scripts/                 # สคริปต์ setup EC2/k3s, backup.sh, restore.sh (Milestone 3-4)
+│   ├── monitoring/              # Prometheus, Loki, Promtail values and Grafana alert guide (Milestone 6)
+│   └── scripts/                 # Legacy bootstrap pointer, backup.sh, restore.sh (Milestone 3-4)
 └── docs/                        # Architecture diagram และ Troubleshooting Log (Milestone 6)
 ```
 
@@ -144,9 +147,12 @@ taskpulse_with_pipeline/
 | :--- | :--- | :--- |
 | **AWS Account & AWS CLI** | เชื่อมต่อบัญชี AWS สำหรับสร้าง resource และอัปโหลด/ดาวน์โหลด backup บน S3 | Milestone 2, 4 |
 | **Terraform** | เขียนและรัน IaC (`init`, `plan`, `apply`, `destroy`) สร้าง EC2, SG, IAM, S3 | Milestone 2 |
+| **Ansible** | Bootstrap EC2 แบบ idempotent รวม Docker, Jenkins, k3s, Helm และ platform charts | Milestone 3 |
 | **k3s & kubectl** | Kubernetes cluster น้ำหนักเบาบน EC2 และ CLI สำหรับจัดการ/ดีบัก cluster | Milestone 3, 4 |
+| **ingress-nginx + cert-manager** | รับ HTTP/HTTPS และออก Let's Encrypt certificate สำหรับ UAT/Prod | Milestone 3 |
 | **ArgoCD** | GitOps CD controller สำหรับ sync manifests จาก Git ลง `uat` / `prod` | Milestone 3, 5 |
-| **Helm** | Package manager สำหรับติดตั้ง ArgoCD, Prometheus, Loki, Grafana บน k3s | Milestone 3, 6 |
+| **Helm** | Package manager สำหรับติดตั้ง ArgoCD, ESO, ingress-nginx, cert-manager และ monitoring บน k3s | Milestone 3, 6 |
+| **Cloudflare DNS** | ชี้ `uat.<domain>` และ `app.<domain>` ไปยัง EC2/ingress-nginx | Milestone 3 |
 
 ### Phase 3: CI/CD, DevSecOps & Observability
 | Tool | หน้าที่ | ใช้ในขั้นตอน |
