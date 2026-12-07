@@ -6,3 +6,4 @@ resources:
   - task-service
   - status-service
   - task-ui
+  - dockerhub-pull-secret.yaml

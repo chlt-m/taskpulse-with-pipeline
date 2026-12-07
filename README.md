@@ -59,18 +59,18 @@
 ## Pipeline Flow (CI / DevSecOps / GitOps CD)
 
 1. **Source & Branching:**
-   - Developer push หรือ merge โค้ดเข้า branch `uat` สำหรับทดสอบระบบ หรือ branch `main` สำหรับปล่อยขึ้น Production
+   - Developer push หรือ merge โค้ดเข้า branch `dev` เพื่อ deploy ไป UAT หรือ branch `main` เพื่อปล่อยขึ้น Production
 2. **Continuous Integration & DevSecOps (Jenkins):**
    - **Secret Scan (`Gitleaks`):** ตรวจสอบหา credential หรือ secret ที่อาจหลุดปะปนใน repository
    - **Build & Vulnerability Scan (`Docker` + `Trivy`):** สร้าง container image พร้อมสแกนหาช่องโหว่ (CVE) ก่อนนำไปใช้งาน
    - **Push Image:** ส่ง image ที่ผ่านเกณฑ์ขึ้น **Docker Hub** โดยติด tag ตาม environment และ commit SHA
-   - **Manifest Update:** อัปเดต image tag ใน GitOps repository ของฝั่ง `uat` หรือ `prod`
+   - **Manifest Update:** อัปเดต image tag ใน GitOps overlay ของฝั่ง `uat` หรือ `prod`; commit ที่ Jenkins สร้างติด `[skip ci]` เพื่อไม่ให้ trigger pipeline วนซ้ำ
 3. **Continuous Deployment — GitOps (ArgoCD):**
    - **ArgoCD** ตรวจจับการเปลี่ยนแปลงของ manifest ใน Git และทำการ sync สถานะลงสู่ `k3s` cluster ใน namespace ที่สอดคล้องกัน (`uat` หรือ `prod`)
    - หากเกิดปัญหาหลัง deploy สามารถทำ **Rollback** ได้โดยการ revert commit ใน Git เพื่อให้ ArgoCD คืนค่ากลับไปยังเวอร์ชันก่อนหน้า
 4. **Traffic Routing & Observability:**
    - **ingress-nginx + cert-manager** แยก hostname UAT/Prod และออก HTTPS ผ่าน Let's Encrypt
-   - **Prometheus + Loki + Grafana** เก็บ metrics และ logs ของระบบ พร้อมส่ง alert ไปยัง **Discord** เมื่อเกิดความผิดปกติ
+   - **Prometheus + Loki + Grafana Alloy + Grafana** เก็บ metrics และ logs ของระบบ พร้อมส่ง alert ไปยัง **Discord** เมื่อเกิดความผิดปกติ โดย ArgoCD จัดการ chart และ config
 
 ---
 
@@ -89,12 +89,13 @@
 | **ArgoCD** | ทำ GitOps CD ดึง state จาก Git ไป apply บน cluster | ทำให้ Git เป็น Single Source of Truth ตรวจสอบประวัติการเปลี่ยนแปลงและทำ rollback ได้ชัดเจน |
 | **ingress-nginx + cert-manager** | จัดการ HTTP/HTTPS ingress และออก TLS certificate ผ่าน Let's Encrypt | ใช้ staging ทดสอบ HTTP-01 ก่อนเปลี่ยนไป production issuer |
 | **PostgreSQL** | ฐานข้อมูลหลักของระบบ | รองรับ transactional workload ได้ดี ใช้งานคู่กับ PVC และสคริปต์ `pg_dump` ส่งขึ้น S3 |
-| **Prometheus + Loki + Grafana** | เก็บ metrics (Prometheus), เก็บ logs (Loki) และแสดงผล/แจ้งเตือน (Grafana) | ครอบคลุมทั้ง metrics และ logs ในชุดเดียว และรองรับ webhook ไปยัง Discord ได้ง่าย |
+| **Prometheus + Loki + Alloy + Grafana** | เก็บ metrics (Prometheus), เก็บ logs (Loki ผ่าน Alloy) และแสดงผล/แจ้งเตือน (Grafana) | ครอบคลุมทั้ง metrics และ logs ในชุดเดียว และรองรับ webhook ไปยัง Discord ได้ง่าย |
 
 ---
 
 ## การจัดการ Configuration, Secrets และ Database Backup/Restore
 - **Config vs. Secret:** แยกค่า config ทั่วไปออกจากข้อมูลลับ โดยไม่เก็บ plain-text secret ลงใน Git และแยกค่าตาม environment (`uat` / `prod`)
+- **Docker Hub:** Jenkins ใช้ token สำหรับ push images ส่วน Kubernetes ใช้ read-only pull token ที่ External Secrets Operator ดึงจาก AWS SSM; ไม่ใช้ push token ใน cluster
 - **Backup & Restore:** สำรองข้อมูล PostgreSQL เป็นไฟล์บีบอัดส่งขึ้น S3 ตามรอบเวลา ส่วนการ restore ทำแบบ manual พร้อมซ้อมกู้คืนเพื่อป้องกันการเขียนทับข้อมูลสำคัญโดยไม่ตั้งใจ
 
 ---
@@ -120,11 +121,11 @@ taskpulse_with_pipeline/
 │   ├── ansible/                 # Idempotent EC2/k3s bootstrap playbook and roles (Milestone 3)
 │   ├── terraform/               # IaC สำหรับ AWS: EC2, SG, IAM และ S3 (Milestone 2-3)
 │   ├── gitops/                  # Kubernetes manifests, ArgoCD, ESO, ingress and TLS (Milestone 3-4)
-│   │   ├── argocd/              # ArgoCD Application specs (uat, prod)
+│   │   ├── argocd/              # ArgoCD Application specs (cluster, dev/UAT, prod, monitoring)
 │   │   ├── cluster/             # ClusterSecretStore, namespace policies and cert-manager templates
 │   │   ├── base/                # Base manifests ของแต่ละ service และ PostgreSQL
 │   │   └── overlays/            # Config/Ingress/Secret แยกตาม environment (uat / prod)
-│   ├── monitoring/              # Prometheus, Loki, Promtail values and Grafana alert guide (Milestone 6)
+│   ├── monitoring/              # Prometheus, Loki, Alloy values and Grafana alert guide (Milestone 6)
 │   └── scripts/                 # Legacy bootstrap pointer, backup.sh, restore.sh (Milestone 3-4)
 └── docs/                        # Architecture diagram และ Troubleshooting Log (Milestone 6)
 ```
@@ -136,7 +137,7 @@ taskpulse_with_pipeline/
 ### Phase 1: Local Application & Containers
 | Tool | หน้าที่ | ใช้ในขั้นตอน |
 | :--- | :--- | :--- |
-| **Git** | Version control และจัดการ branch (`uat` / `main`) | Milestone 1, 5 |
+| **Git** | Version control และจัดการ branch (`dev` / `main`) | Milestone 1, 5 |
 | **Python 3.11+** | รันและทดสอบ `task-service` และ `status-service` (FastAPI + `pytest`) | Phase 1 |
 | **Node.js 20+ (npm)** | Build และรัน `task-ui` (React + TypeScript + Vite) | Phase 1 |
 | **Docker & Docker Compose** | Build container images และจำลองรันทั้งระบบพร้อม PostgreSQL ในเครื่อง | Phase 1 |
@@ -161,4 +162,4 @@ taskpulse_with_pipeline/
 | **Jenkins** | Automation server สำหรับรัน CI pipeline ตาม `Jenkinsfile` | Milestone 5 |
 | **Gitleaks** | Secret scanner ป้องกันการหลุด credential/token ใน Git commit | Milestone 5 |
 | **Trivy** | Vulnerability scanner สำหรับตรวจสอบช่องโหว่ใน dependency และ Docker image | Milestone 5 |
-| **Prometheus + Loki + Grafana** | เก็บ Metrics, Logs, ทำ Dashboard และส่ง Alert เข้า **Discord Webhook** | Milestone 6 |
+| **Prometheus + Loki + Alloy + Grafana** | เก็บ Metrics, Logs, ทำ Dashboard และส่ง Alert เข้า **Discord Webhook** | Milestone 6 |

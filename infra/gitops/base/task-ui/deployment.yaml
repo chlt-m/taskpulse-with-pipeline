@@ -18,6 +18,8 @@ spec:
     spec:
       serviceAccountName: task-ui
       automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: dockerhub-pull
       containers:
         - name: task-ui
           image: taskpulse-task-ui:latest

@@ -2,7 +2,7 @@ name: Terraform Infra
 
 on:
   pull_request:
-    branches: [main, uat]
+    branches: [main, dev]
     paths:
       - "infra/terraform/**"
       - ".github/workflows/terraform.yml"

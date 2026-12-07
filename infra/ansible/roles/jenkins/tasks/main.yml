@@ -24,6 +24,28 @@
     append: true
   notify: Restart Jenkins
 
+- name: Create Jenkins systemd override directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/jenkins.service.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Configure Jenkins to start after Docker
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/jenkins.service.d/docker.conf
+    content: |
+      [Unit]
+      Requires=docker.service
+      After=docker.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify:
+    - Reload systemd
+    - Restart Jenkins
+
 - name: Enable and start Jenkins
   ansible.builtin.service:
     name: jenkins

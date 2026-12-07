@@ -18,6 +18,8 @@ spec:
     spec:
       serviceAccountName: status-service
       automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: dockerhub-pull
       containers:
         - name: status-service
           image: taskpulse-status-service:latest
