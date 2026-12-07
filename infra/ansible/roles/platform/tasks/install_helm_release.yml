@@ -1,0 +1,83 @@
+---
+- name: Read current Helm release
+  ansible.builtin.command:
+    argv:
+      - helm
+      - list
+      - --namespace
+      - "{{ helm_release.namespace }}"
+      - --filter
+      - "^{{ helm_release.name }}$"
+      - --output
+      - json
+  register: helm_release_list
+  changed_when: false
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+
+- name: Check pinned Helm values checksum marker
+  ansible.builtin.stat:
+    path: "/var/lib/taskpulse/helm-checksums/{{ helm_release.name }}"
+  register: helm_values_marker_stat
+
+- name: Read pinned Helm values checksum marker
+  ansible.builtin.slurp:
+    src: "/var/lib/taskpulse/helm-checksums/{{ helm_release.name }}"
+  register: helm_values_marker
+  when: helm_values_marker_stat.stat.exists
+
+- name: Check rendered Helm values checksum
+  ansible.builtin.stat:
+    path: "/etc/taskpulse/helm/{{ helm_release.name }}.yaml"
+  register: helm_values_file_stat
+
+- name: Decide whether to install or upgrade Helm release
+  ansible.builtin.set_fact:
+    helm_release_needs_upgrade: >-
+      {{
+        (helm_release_list.stdout | from_json | length == 0)
+        or ((helm_release_list.stdout | from_json | length > 0) and
+            ((helm_release_list.stdout | from_json | first).chart !=
+             (helm_release.chart_name ~ '-' ~ helm_release.chart_version)))
+        or (not helm_values_marker_stat.stat.exists)
+        or ((helm_values_marker.content | default('') | b64decode) != helm_values_file_stat.stat.checksum)
+      }}
+
+- name: Install or upgrade pinned Helm release
+  ansible.builtin.command:
+    argv:
+      - helm
+      - upgrade
+      - --install
+      - "{{ helm_release.name }}"
+      - "{{ helm_release.chart_ref }}"
+      - --namespace
+      - "{{ helm_release.namespace }}"
+      - --version
+      - "{{ helm_release.chart_version }}"
+      - --values
+      - "/etc/taskpulse/helm/{{ helm_release.name }}.yaml"
+      - --wait
+      - --timeout
+      - 10m
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  when: helm_release_needs_upgrade
+
+- name: Create Helm checksum marker directory
+  ansible.builtin.file:
+    path: /var/lib/taskpulse/helm-checksums
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: helm_release_needs_upgrade
+
+- name: Save pinned Helm values checksum
+  ansible.builtin.copy:
+    content: "{{ helm_values_file_stat.stat.checksum }}"
+    dest: "/var/lib/taskpulse/helm-checksums/{{ helm_release.name }}"
+    owner: root
+    group: root
+    mode: "0644"
+  when: helm_release_needs_upgrade

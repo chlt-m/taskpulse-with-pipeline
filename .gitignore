@@ -8,12 +8,15 @@ kubeconfig*
 *secret*.yaml
 !*.secret.yaml.example
 !secret.yaml.example
+!infra/gitops/**/external-secret.yaml
+!infra/gitops/cluster/cluster-secret-store.yaml
+infra/ansible/inventory.ini
+infra/ansible/group_vars/all.yml
 
 # Terraform state & sensitive vars
 *.tfstate
 *.tfstate.*
 .terraform/
-.terraform.lock.hcl
 *.tfvars
 !*.tfvars.example
 crash.log
@@ -40,3 +43,6 @@ Thumbs.db
 .vscode/
 .idea/
 *.log
+
+# Notetaker
+note.md

@@ -1,0 +1,9 @@
+# TaskPulse PostgreSQL backups
+# Physical 02:15 UTC — keep last 3; dump 03:15 UTC — keep last 7
+# backup.sh sources /etc/taskpulse/backup.env
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+
+15 2 * * * root /usr/bin/env bash /usr/local/bin/taskpulse-backup.sh physical >> /var/log/taskpulse-backup.log 2>&1
+15 3 * * * root /usr/bin/env bash /usr/local/bin/taskpulse-backup.sh dump >> /var/log/taskpulse-backup.log 2>&1

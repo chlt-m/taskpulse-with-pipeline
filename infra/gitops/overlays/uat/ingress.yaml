@@ -1,1 +1,28 @@
-# TODO: UAT Traefik Ingress (Milestone 3)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: taskpulse
+  labels:
+    app.kubernetes.io/part-of: taskpulse
+    app.kubernetes.io/environment: uat
+  annotations:
+    # Use staging until DNS and HTTP-01 validation are confirmed; then switch to letsencrypt-prod.
+    cert-manager.io/cluster-issuer: letsencrypt-staging
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - uat.example.com
+      secretName: taskpulse-uat-tls
+  rules:
+    # Replace with the UAT hostname configured in Cloudflare DNS.
+    - host: uat.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: task-ui
+                port:
+                  number: 8080

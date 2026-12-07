@@ -1,1 +1,20 @@
-# TODO: ArgoCD Application for Prod (Milestone 3)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: app-prod
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/chlt-m/taskpulse-with-pipeline.git
+    targetRevision: main
+    path: infra/gitops/overlays/prod
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: prod
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

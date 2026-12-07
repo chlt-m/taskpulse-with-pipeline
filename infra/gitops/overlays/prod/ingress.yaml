@@ -1,1 +1,28 @@
-# TODO: Prod Traefik Ingress (Milestone 3)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: taskpulse
+  labels:
+    app.kubernetes.io/part-of: taskpulse
+    app.kubernetes.io/environment: prod
+  annotations:
+    # Use staging until DNS and HTTP-01 validation are confirmed; then switch to letsencrypt-prod.
+    cert-manager.io/cluster-issuer: letsencrypt-staging
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - app.example.com
+      secretName: taskpulse-prod-tls
+  rules:
+    # Replace with the production hostname configured in Cloudflare DNS.
+    - host: app.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: task-ui
+                port:
+                  number: 8080

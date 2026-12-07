@@ -1,0 +1,23 @@
+---
+- name: Bootstrap TaskPulse single-node k3s host
+  hosts: k3s_hosts
+  become: true
+  gather_facts: true
+
+  pre_tasks:
+    - name: Require an operator email for Let's Encrypt
+      ansible.builtin.assert:
+        that:
+          - letsencrypt_email is defined
+          - letsencrypt_email is match('^[^@ ]+@[^@ ]+\.[^@ ]+$')
+          - "'example.com' not in letsencrypt_email"
+        fail_msg: Set a real letsencrypt_email in group_vars/all.yml before bootstrapping.
+
+  roles:
+    - base
+    - awscli
+    - docker
+    - jenkins
+    - scanners
+    - k3s
+    - platform

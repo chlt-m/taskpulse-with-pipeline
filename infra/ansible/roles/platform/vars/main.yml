@@ -1,0 +1,26 @@
+---
+platform_helm_releases:
+  - name: argocd
+    namespace: argocd
+    chart_ref: argo/argo-cd
+    chart_name: argo-cd
+    chart_version: "{{ argocd_chart_version }}"
+    values_template: argocd.yaml.j2
+  - name: external-secrets
+    namespace: external-secrets
+    chart_ref: external-secrets/external-secrets
+    chart_name: external-secrets
+    chart_version: "{{ external_secrets_chart_version }}"
+    values_template: external-secrets.yaml.j2
+  - name: ingress-nginx
+    namespace: ingress-nginx
+    chart_ref: ingress-nginx/ingress-nginx
+    chart_name: ingress-nginx
+    chart_version: "{{ ingress_nginx_chart_version }}"
+    values_template: ingress-nginx.yaml.j2
+  - name: cert-manager
+    namespace: cert-manager
+    chart_ref: jetstack/cert-manager
+    chart_name: cert-manager
+    chart_version: "{{ cert_manager_chart_version }}"
+    values_template: cert-manager.yaml.j2

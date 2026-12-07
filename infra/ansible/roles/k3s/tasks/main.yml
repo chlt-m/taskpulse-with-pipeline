@@ -1,0 +1,72 @@
+---
+- name: Ensure k3s configuration directory exists
+  ansible.builtin.file:
+    path: /etc/rancher/k3s
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Configure k3s with Traefik disabled and swap support
+  ansible.builtin.copy:
+    dest: /etc/rancher/k3s/config.yaml
+    content: |
+      write-kubeconfig-mode: "0640"
+      disable:
+        - traefik
+      kubelet-arg:
+        - "fail-swap-on=false"
+    owner: root
+    group: root
+    mode: "0600"
+  notify: Restart k3s
+
+- name: Download k3s installer
+  ansible.builtin.get_url:
+    url: https://get.k3s.io
+    dest: /tmp/taskpulse-install-k3s.sh
+    mode: "0755"
+
+- name: Install k3s server
+  ansible.builtin.command: sh /tmp/taskpulse-install-k3s.sh
+  args:
+    creates: /usr/local/bin/k3s
+  environment:
+    INSTALL_K3S_EXEC: server
+
+- name: Enable and start k3s
+  ansible.builtin.service:
+    name: k3s
+    state: started
+    enabled: true
+
+- name: Apply pending k3s configuration
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for k3s node to become Ready
+  ansible.builtin.command: kubectl wait --for=condition=Ready node --all --timeout=300s
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  changed_when: false
+
+- name: Create kubeconfig directory for bootstrap user
+  ansible.builtin.file:
+    path: "{{ ansible_user_dir }}/.kube"
+    state: directory
+    owner: "{{ target_user }}"
+    group: "{{ target_user }}"
+    mode: "0700"
+
+- name: Install kubeconfig for bootstrap user
+  ansible.builtin.copy:
+    src: /etc/rancher/k3s/k3s.yaml
+    dest: "{{ ansible_user_dir }}/.kube/config"
+    remote_src: true
+    owner: "{{ target_user }}"
+    group: "{{ target_user }}"
+    mode: "0600"
+
+- name: Remove k3s installer
+  ansible.builtin.file:
+    path: /tmp/taskpulse-install-k3s.sh
+    state: absent
