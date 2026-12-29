@@ -61,15 +61,15 @@ variable "availability_zone" {
 }
 
 variable "instance_type" {
-  description = "EC2 instance type for the k3s, Jenkins, and monitoring host. Defaults to t3.medium; not passed as a GitHub Actions input."
+  description = "EC2 instance type for the k3s, Jenkins, and monitoring host. Defaults to t3.large; not passed as a GitHub Actions input."
   type        = string
-  default     = "t3.medium"
+  default     = "t3.large"
 }
 
 variable "root_volume_size" {
   description = "Root gp3 EBS volume size in GiB. Defaults to 40; not passed as a GitHub Actions input."
   type        = number
-  default     = 40
+  default     = 80
 }
 
 variable "backup_bucket_name" {
