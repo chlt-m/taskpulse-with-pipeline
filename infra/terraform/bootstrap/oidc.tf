@@ -34,6 +34,8 @@ data "aws_iam_policy_document" "github_assume_role" {
       values = [
         "repo:${var.github_repository}:ref:refs/heads/main",
         "repo:${var.github_repository}:environment:infra-prod",
+        "repo:chlt-m@197564413/taskpulse-with-pipeline@1480235091:ref:refs/heads/main",
+        "repo:chlt-m@197564413/taskpulse-with-pipeline@1480235091:environment:infra-prod",
       ]
     }
   }
