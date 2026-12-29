@@ -13,6 +13,14 @@
           - "'example.com' not in letsencrypt_email"
         fail_msg: Set a real letsencrypt_email in group_vars/all.yml before bootstrapping.
 
+    - name: Require the Terraform backup bucket name
+      ansible.builtin.assert:
+        that:
+          - backup_bucket_name is defined
+          - backup_bucket_name | length > 0
+          - backup_bucket_name != "taskpulse-db-backups-change-me-unique"
+        fail_msg: Set backup_bucket_name from Terraform output backup_bucket_name, for example with -e backup_bucket_name=<bucket-name>.
+
   roles:
     - base
     - awscli
