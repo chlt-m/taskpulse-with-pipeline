@@ -8,6 +8,7 @@
 #   TF_VAR_backup_bucket_name          = globally unique bucket name for database backups
 # Optional Secret: TF_VAR_allowed_admin_cidr = only if opening Jenkins port 8080
 # Optional Variable: TF_VAR_availability_zone = pin the EC2 subnet AZ
+# Optional Variable: TF_VAR_ec2_ami_id = pin a specific Ubuntu 24.04 AMI ID
 # All variables below with defaults can be omitted from GitHub settings.
 # Names and sources above are mapped explicitly in .github/workflows/terraform.yml.
 
@@ -44,6 +45,12 @@ variable "allowed_admin_cidr" {
 variable "ec2_key_name" {
   description = "Required. Set GitHub Secret TF_VAR_ec2_key_name to the name of an existing EC2 Key Pair in the deployment region; this is not the .pem file."
   type        = string
+}
+
+variable "ec2_ami_id" {
+  description = "Optional. Ubuntu 24.04 AMI ID for the EC2 host. Defaults to the current pinned AMI in ap-southeast-1."
+  type        = string
+  default     = "ami-0058c0539f9c54f54"
 }
 
 variable "availability_zone" {
