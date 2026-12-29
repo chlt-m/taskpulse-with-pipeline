@@ -11,6 +11,7 @@ kubeconfig*
 !infra/gitops/**/external-secret.yaml
 !infra/gitops/base/dockerhub-pull-secret.yaml
 !infra/gitops/cluster/cluster-secret-store.yaml
+!infra/gitops/cluster/monitoring-secrets.yaml
 infra/ansible/inventory.ini
 infra/ansible/group_vars/all.yml
 

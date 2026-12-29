@@ -13,6 +13,7 @@
   register: aws_cli_check
   changed_when: false
   failed_when: false
+  check_mode: false
 
 - name: Check whether AWS CLI v2 is installed in its standard directory
   ansible.builtin.stat:
@@ -31,13 +32,17 @@
     src: /tmp/awscliv2.zip
     dest: /tmp
     remote_src: true
-  when: aws_cli_check.rc != 0 or 'aws-cli/2' not in aws_cli_check.stdout
+  when:
+    - not ansible_check_mode
+    - aws_cli_check.rc != 0 or 'aws-cli/2' not in aws_cli_check.stdout
 
 - name: Install AWS CLI v2
   ansible.builtin.command: >-
     /tmp/aws/install
     {{ '--update' if aws_cli_v2_binary.stat.exists else '' }}
-  when: aws_cli_check.rc != 0 or 'aws-cli/2' not in aws_cli_check.stdout
+  when:
+    - not ansible_check_mode
+    - aws_cli_check.rc != 0 or 'aws-cli/2' not in aws_cli_check.stdout
 
 - name: Remove AWS CLI installation archive
   ansible.builtin.file:
@@ -46,4 +51,6 @@
   loop:
     - /tmp/awscliv2.zip
     - /tmp/aws
-  when: aws_cli_check.rc != 0 or 'aws-cli/2' not in aws_cli_check.stdout
+  when:
+    - not ansible_check_mode
+    - aws_cli_check.rc != 0 or 'aws-cli/2' not in aws_cli_check.stdout
