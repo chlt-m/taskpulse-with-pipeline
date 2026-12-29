@@ -32,6 +32,7 @@ Agents **MUST NOT** read, inspect, echo, or modify the following files/patterns 
 Stop and request explicit user confirmation before editing:
 - **Production GitOps & ArgoCD:** `infra/gitops/overlays/prod/**`, `infra/gitops/argocd/app-prod.yaml`
 - **Infrastructure & Ops Scripts:** `infra/terraform/**`, `infra/scripts/**` (`backup.sh`, `restore.sh`, `setup-ec2-k3s.sh`)
+- **Ansible Bootstrap:** `infra/ansible/**` (especially local `inventory.ini` and `group_vars/all.yml`)
 - **Pipeline & Core Configs:** `Jenkinsfile`, `docker-compose.yml`, `.gitleaks.toml`, `.gitignore`
 - **Agent Rules:** `.agent/rules/**` (do not self-modify unless explicitly asked)
 - **Shared App Contracts:** DB models/schemas, `services/*/requirements.txt`, `services/task-ui/package.json`, `services/*/app/shared/**`, and `services/task-ui/src/components/**`

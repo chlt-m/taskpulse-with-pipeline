@@ -1,6 +1,6 @@
 // TaskPulse Mini — CI / DevSecOps pipeline (Milestone 5)
 // Branches: dev -> overlays/uat ; main -> overlays/prod
-// Credentials (Jenkins): dockerhub (Username/Password), git-credentials (Username/Password)
+// Credentials (Jenkins): dockerhub, git-credentials, github-api-token
 
 pipeline {
   agent any
@@ -16,40 +16,57 @@ pipeline {
       steps {
         checkout scm
         script {
-          env.GIT_SHA = sh(script: 'git rev-parse --short=12 HEAD', returnStdout: true).trim()
-          env.BRANCH_NAME_SAFE = env.BRANCH_NAME ?: sh(script: 'git rev-parse --abbrev-ref HEAD', returnStdout: true).trim()
+          env.GIT_SHA = sh(script: 'git rev-parse HEAD', returnStdout: true).trim()
           env.GIT_COMMIT_SUBJECT = sh(script: 'git log -1 --format=%s', returnStdout: true).trim()
+          env.IS_PULL_REQUEST = env.CHANGE_ID?.trim() ? 'true' : 'false'
+          env.PUBLISH_ALLOWED = 'false'
 
-          if (!(env.BRANCH_NAME_SAFE in ['dev', 'main'])) {
-            error("Unsupported branch '${env.BRANCH_NAME_SAFE}'. Only 'dev' and 'main' are allowed.")
+          if (env.IS_PULL_REQUEST == 'true') {
+            if (!(env.CHANGE_TARGET in ['dev', 'main'])) {
+              error("Unsupported PR target '${env.CHANGE_TARGET}'. Only 'dev' and 'main' are allowed.")
+            }
+            env.BRANCH_NAME_SAFE = env.CHANGE_TARGET
+          } else {
+            env.BRANCH_NAME_SAFE = env.BRANCH_NAME ?: sh(
+              script: 'git rev-parse --abbrev-ref HEAD',
+              returnStdout: true
+            ).trim()
+            if (!(env.BRANCH_NAME_SAFE in ['dev', 'main'])) {
+              error("Unsupported branch '${env.BRANCH_NAME_SAFE}'. Only 'dev' and 'main' are allowed.")
+            }
           }
 
           env.ENV_NAME = (env.BRANCH_NAME_SAFE == 'main') ? 'prod' : 'uat'
           env.IMAGE_TAG = "${env.ENV_NAME}-${env.GIT_SHA}"
           env.OVERLAY_DIR = "infra/gitops/overlays/${env.ENV_NAME}"
 
-          if (env.GIT_COMMIT_SUBJECT.contains('[skip ci]')) {
+          if (env.IS_PULL_REQUEST != 'true' && env.GIT_COMMIT_SUBJECT.contains('[skip ci]')) {
             env.SKIP_PIPELINE = 'true'
             echo 'Skipping CI-generated GitOps commit.'
           } else {
             env.SKIP_PIPELINE = 'false'
-            withCredentials([usernamePassword(
-              credentialsId: 'dockerhub',
-              usernameVariable: 'DH_USER',
-              passwordVariable: 'DH_PASS'
-            )]) {
-              def dockerHubUser = env.DH_USER?.trim()
-              if (!dockerHubUser || dockerHubUser == 'DOCKERHUB_USER') {
-                error('Set the Docker Hub username in Jenkins credential "dockerhub".')
-              }
-              env.IMAGE_TASK_SERVICE = "${dockerHubUser}/taskpulse-task-service"
-              env.IMAGE_STATUS_SERVICE = "${dockerHubUser}/taskpulse-status-service"
-              env.IMAGE_TASK_UI = "${dockerHubUser}/taskpulse-task-ui"
-            }
           }
 
-          echo "Branch=${env.BRANCH_NAME_SAFE} env=${env.ENV_NAME} tag=${env.IMAGE_TAG}"
+          echo "Branch=${env.BRANCH_NAME_SAFE} PR=${env.IS_PULL_REQUEST} env=${env.ENV_NAME} tag=${env.IMAGE_TAG}"
         }
+      }
+    }
+
+    stage('Syntax Checks') {
+      when {
+        expression { env.SKIP_PIPELINE != 'true' }
+      }
+      steps {
+        sh 'python3 -m compileall -q services/task-service/app services/status-service/app'
+        sh '''#!/bin/bash
+          set -euo pipefail
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -v "$WORKSPACE/services/task-ui:/workspace" \
+            -w /workspace \
+            node:22-alpine \
+            sh -ec 'npm ci --cache /tmp/npm-cache && npm run build'
+        '''
       }
     }
 
@@ -59,6 +76,39 @@ pipeline {
       }
       steps {
         sh 'gitleaks detect --source . --config .gitleaks.toml --verbose --redact'
+      }
+    }
+
+    stage('Dependency Audit') {
+      when {
+        expression { env.SKIP_PIPELINE != 'true' }
+      }
+      parallel {
+        stage('Python dependencies') {
+          steps {
+            sh '''#!/bin/bash
+              set -euo pipefail
+              python3 -m venv .ci-tools
+              . .ci-tools/bin/activate
+              pip install --quiet -r requirements-ci.txt
+              pip-audit -r services/task-service/requirements.txt
+              pip-audit -r services/status-service/requirements.txt
+            '''
+          }
+        }
+        stage('UI dependencies') {
+          steps {
+            sh '''#!/bin/bash
+              set -euo pipefail
+              docker run --rm --user "$(id -u):$(id -g)" \
+                -e HOME=/tmp \
+                -v "$WORKSPACE/services/task-ui:/workspace" \
+                -w /workspace \
+                node:22-alpine \
+                npm audit --audit-level=high --cache /tmp/npm-cache
+            '''
+          }
+        }
       }
     }
 
@@ -98,11 +148,88 @@ pipeline {
       }
     }
 
-    stage('Build Images') {
+    stage('Integration Tests (PostgreSQL and APIs)') {
       when {
         expression { env.SKIP_PIPELINE != 'true' }
       }
       steps {
+        script {
+          def jobSuffix = env.IS_PULL_REQUEST == 'true' ? "pr-${env.CHANGE_ID}" : env.BRANCH_NAME_SAFE
+          env.COMPOSE_PROJECT_NAME = ("taskpulse-ci-${env.BUILD_NUMBER}-${jobSuffix}").toLowerCase().replaceAll(/[^a-z0-9-]/, '-')
+        }
+        sh '''#!/bin/bash
+          set -euo pipefail
+          trap 'docker compose -p "$COMPOSE_PROJECT_NAME" -f docker-compose.yml -f docker-compose.ci.yml down --volumes --remove-orphans || true' EXIT
+
+          docker compose -p "$COMPOSE_PROJECT_NAME" -f docker-compose.yml -f docker-compose.ci.yml \
+            up -d --build --wait --wait-timeout 180 \
+            postgres task-service status-service
+          task_container="$(docker compose -p "$COMPOSE_PROJECT_NAME" \
+            -f docker-compose.yml -f docker-compose.ci.yml ps -q task-service)"
+          docker cp "$WORKSPACE/tests/integration/test_api_flow.py" "$task_container:/tmp/test_api_flow.py"
+          docker compose -p "$COMPOSE_PROJECT_NAME" -f docker-compose.yml -f docker-compose.ci.yml exec -T \
+            -e TASK_SERVICE_URL=http://task-service:8000 \
+            -e STATUS_SERVICE_URL=http://status-service:8001 \
+            task-service pytest -q /tmp/test_api_flow.py
+        '''
+      }
+    }
+
+    stage('Confirm Merged PR') {
+      when {
+        expression { env.IS_PULL_REQUEST != 'true' && env.SKIP_PIPELINE != 'true' }
+      }
+      steps {
+        withCredentials([string(credentialsId: 'github-api-token', variable: 'GH_API_TOKEN')]) {
+          script {
+            env.PUBLISH_ALLOWED = sh(
+              script: '''#!/bin/bash
+                set -euo pipefail
+                remote_url="$(git remote get-url origin)"
+                repo_slug="$(python3 -c 'import re, sys; match = re.fullmatch(r"https://github\.com/([^/]+/[^/]+?)(?:\.git)?", sys.argv[1]); print(match.group(1) if match else "")' "$remote_url")"
+                if [[ -z "$repo_slug" ]]; then
+                  echo "Expected an HTTPS GitHub origin URL." >&2
+                  exit 1
+                fi
+
+                curl --fail --silent --show-error \
+                  -H "Accept: application/vnd.github+json" \
+                  -H "Authorization: Bearer ${GH_API_TOKEN}" \
+                  -H "X-GitHub-Api-Version: 2022-11-28" \
+                  "https://api.github.com/repos/${repo_slug}/commits/${GIT_SHA}/pulls" |
+                  python3 -c 'import json, sys; target = sys.argv[1]; prs = json.load(sys.stdin); print(str(any(pr.get("merged_at") and pr.get("base", {}).get("ref") == target for pr in prs)).lower())' \
+                    "$BRANCH_NAME_SAFE"
+              ''',
+              returnStdout: true
+            ).trim()
+            if (env.PUBLISH_ALLOWED != 'true') {
+              echo 'This commit is not associated with a merged PR to the target branch; publishing is skipped.'
+            }
+          }
+        }
+      }
+    }
+
+    stage('Build Images') {
+      when {
+        expression { env.PUBLISH_ALLOWED == 'true' }
+      }
+      steps {
+        script {
+          withCredentials([usernamePassword(
+            credentialsId: 'dockerhub',
+            usernameVariable: 'DH_USER',
+            passwordVariable: 'DH_PASS'
+          )]) {
+            def dockerHubUser = env.DH_USER?.trim()
+            if (!dockerHubUser || !(dockerHubUser ==~ /[a-z0-9][a-z0-9._-]*/)) {
+              error('Set a valid Docker Hub namespace in Jenkins credential "dockerhub".')
+            }
+            env.IMAGE_TASK_SERVICE = "${dockerHubUser}/taskpulse-task-service"
+            env.IMAGE_STATUS_SERVICE = "${dockerHubUser}/taskpulse-status-service"
+            env.IMAGE_TASK_UI = "${dockerHubUser}/taskpulse-task-ui"
+          }
+        }
         sh """#!/bin/bash
           set -euo pipefail
           docker build -t ${env.IMAGE_TASK_SERVICE}:${env.IMAGE_TAG} services/task-service
@@ -114,7 +241,7 @@ pipeline {
 
     stage('Image Scan (Trivy)') {
       when {
-        expression { env.SKIP_PIPELINE != 'true' }
+        expression { env.PUBLISH_ALLOWED == 'true' }
       }
       steps {
         sh """#!/bin/bash
@@ -128,7 +255,7 @@ pipeline {
 
     stage('Push Images') {
       when {
-        expression { env.SKIP_PIPELINE != 'true' }
+        expression { env.PUBLISH_ALLOWED == 'true' }
       }
       steps {
         withCredentials([usernamePassword(
@@ -150,7 +277,7 @@ pipeline {
 
     stage('Update GitOps Manifests') {
       when {
-        expression { env.SKIP_PIPELINE != 'true' }
+        expression { env.PUBLISH_ALLOWED == 'true' }
       }
       steps {
         withCredentials([usernamePassword(

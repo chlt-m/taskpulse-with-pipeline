@@ -62,6 +62,6 @@
 ## Out of Scope (ทำในเฟส DevOps ภายหลังด้วยตนเอง)
 - สร้าง GitHub repositories (`app-repo` / `infra-gitops-repo`) และ branch `uat` / `main`
 - Terraform (`infra/terraform/`) และ AWS EC2 / S3
-- k3s, ArgoCD, Traefik Ingress (`infra/gitops/`)
+- k3s, ArgoCD, ingress-nginx and cert-manager (`infra/gitops/`)
 - Jenkins, Gitleaks, Trivy (`Jenkinsfile`)
 - Prometheus, Loki, Grafana, Discord Webhook (`infra/monitoring/`)

@@ -1,8 +1,8 @@
 FROM node:22-alpine AS builder
 
 WORKDIR /build
-COPY package.json tsconfig.json vite.config.ts index.html ./
-RUN npm install --no-audit --no-fund
+COPY package.json package-lock.json tsconfig.json vite.config.ts index.html ./
+RUN npm ci --no-audit --no-fund
 COPY src ./src
 RUN npm run build
 

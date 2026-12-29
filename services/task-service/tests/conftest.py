@@ -1,9 +1,14 @@
+import os
 from collections.abc import Generator
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
+
+# Keep the app's startup engine isolated from any host PostgreSQL configuration.
+os.environ["DATABASE_URL"] = "sqlite://"
 
 from app.core.database import Base, get_db
 from app.main import app

@@ -16,8 +16,6 @@ RUN groupadd --gid 10001 appgroup && \
 WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
 COPY --chown=appuser:appgroup app ./app
-COPY --chown=appuser:appgroup tests ./tests
-COPY --chown=appuser:appgroup pytest.ini ./pytest.ini
 
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONPATH="/app" \

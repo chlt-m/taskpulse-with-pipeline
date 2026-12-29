@@ -1,0 +1,11 @@
+services:
+  postgres:
+    container_name: ${COMPOSE_PROJECT_NAME}-postgres
+
+  task-service:
+    container_name: ${COMPOSE_PROJECT_NAME}-task-service
+    ports: !override []
+
+  status-service:
+    container_name: ${COMPOSE_PROJECT_NAME}-status-service
+    ports: !override []
