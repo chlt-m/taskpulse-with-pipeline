@@ -86,7 +86,29 @@ jobs:
             fi
           done
           exit "$missing"
-
+          
+      - name: Debug OIDC claims
+        run: |
+          set -euo pipefail
+      
+          token="$(
+            curl -sS \
+              -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+              "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" |
+            python -c 'import json,sys; print(json.load(sys.stdin)["value"])'
+          )"
+      
+          python -c '
+          import base64, json, sys
+          token = sys.argv[1]
+          payload = token.split(".")[1]
+          payload += "=" * (-len(payload) % 4)
+          claims = json.loads(base64.urlsafe_b64decode(payload))
+          print("sub=" + str(claims.get("sub")))
+          print("aud=" + str(claims.get("aud")))
+          print("iss=" + str(claims.get("iss")))
+          ' "$token"  
+          
       - name: Configure AWS credentials via OIDC
         if: github.event_name != 'pull_request'
         uses: aws-actions/configure-aws-credentials@v4
