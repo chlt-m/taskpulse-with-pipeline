@@ -93,6 +93,16 @@ data "aws_iam_policy_document" "github_actions_permissions" {
     resources = ["*"]
   }
 
+  # aws_kms_alias data source uses ListAliases to resolve alias/aws/ssm.
+  statement {
+    sid    = "KMSAliasLookup"
+    effect = "Allow"
+    actions = [
+      "kms:ListAliases",
+    ]
+    resources = ["*"]
+  }
+
   # IAM for the EC2 instance profile used by k3s/ESO/backups
   statement {
     sid    = "IAMManageEc2Role"
