@@ -1,0 +1,49 @@
+---
+- name: Select AWS CLI architecture
+  ansible.builtin.set_fact:
+    aws_cli_arch: "{{ {'x86_64': 'x86_64', 'aarch64': 'aarch64'}.get(ansible_architecture, '') }}"
+
+- name: Reject unsupported AWS CLI architecture
+  ansible.builtin.assert:
+    that: aws_cli_arch | length > 0
+    fail_msg: "AWS CLI v2 is not available for {{ ansible_architecture }}."
+
+- name: Check for AWS CLI v2
+  ansible.builtin.command: aws --version
+  register: aws_cli_check
+  changed_when: false
+  failed_when: false
+
+- name: Check whether AWS CLI v2 is installed in its standard directory
+  ansible.builtin.stat:
+    path: /usr/local/aws-cli/v2/current/bin/aws
+  register: aws_cli_v2_binary
+
+- name: Download AWS CLI v2
+  ansible.builtin.get_url:
+    url: "https://awscli.amazonaws.com/awscli-exe-linux-{{ aws_cli_arch }}.zip"
+    dest: /tmp/awscliv2.zip
+    mode: "0644"
+  when: aws_cli_check.rc != 0 or 'aws-cli/2' not in aws_cli_check.stdout
+
+- name: Unpack AWS CLI v2
+  ansible.builtin.unarchive:
+    src: /tmp/awscliv2.zip
+    dest: /tmp
+    remote_src: true
+  when: aws_cli_check.rc != 0 or 'aws-cli/2' not in aws_cli_check.stdout
+
+- name: Install AWS CLI v2
+  ansible.builtin.command: >-
+    /tmp/aws/install
+    {{ '--update' if aws_cli_v2_binary.stat.exists else '' }}
+  when: aws_cli_check.rc != 0 or 'aws-cli/2' not in aws_cli_check.stdout
+
+- name: Remove AWS CLI installation archive
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /tmp/awscliv2.zip
+    - /tmp/aws
+  when: aws_cli_check.rc != 0 or 'aws-cli/2' not in aws_cli_check.stdout

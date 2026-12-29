@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: task-ui
+  labels:
+    app.kubernetes.io/name: task-ui
+    app.kubernetes.io/part-of: taskpulse
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: task-ui
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: task-ui
+        app.kubernetes.io/part-of: taskpulse
+    spec:
+      serviceAccountName: task-ui
+      automountServiceAccountToken: false
+      imagePullSecrets:
+        - name: dockerhub-pull
+      containers:
+        - name: task-ui
+          image: taskpulse-task-ui:latest
+          ports:
+            - name: http
+              containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 3
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi

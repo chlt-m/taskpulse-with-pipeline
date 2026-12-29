@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: task-service
+  labels:
+    app.kubernetes.io/name: task-service
+    app.kubernetes.io/part-of: taskpulse
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: task-service
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http

@@ -1,0 +1,36 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: uat
+
+resources:
+  - ../../base
+  - external-secret.yaml
+  - ingress.yaml
+
+labels:
+  - pairs:
+      app.kubernetes.io/environment: uat
+    includeSelectors: false
+
+images:
+  - name: taskpulse-task-service
+    newName: DOCKERHUB_USER/taskpulse-task-service
+    newTag: uat-placeholder
+  - name: taskpulse-status-service
+    newName: DOCKERHUB_USER/taskpulse-status-service
+    newTag: uat-placeholder
+  - name: taskpulse-task-ui
+    newName: DOCKERHUB_USER/taskpulse-task-ui
+    newTag: uat-placeholder
+
+configMapGenerator:
+  - name: taskpulse-config
+    literals:
+      - APP_ENV=uat
+      - LOG_LEVEL=debug
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=taskpulse
+      - TASK_SERVICE_URL=http://task-service:8000
+      - CORS_ORIGINS=https://uat.example.com

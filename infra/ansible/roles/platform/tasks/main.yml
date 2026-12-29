@@ -1,0 +1,201 @@
+---
+- name: Install Helm
+  ansible.builtin.include_tasks: install_helm.yml
+
+- name: Create Kubernetes namespaces
+  ansible.builtin.shell: |
+    kubectl create namespace {{ item }} --dry-run=client -o yaml | kubectl apply -f -
+  args:
+    executable: /bin/bash
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  loop:
+    - uat
+    - prod
+    - cicd
+    - argocd
+    - monitoring
+    - external-secrets
+    - ingress-nginx
+    - cert-manager
+  register: namespace_apply
+  changed_when: "' created' in namespace_apply.stdout or ' configured' in namespace_apply.stdout"
+
+- name: Add Argo CD Helm repository
+  ansible.builtin.command: helm repo add argo https://argoproj.github.io/argo-helm --force-update
+  changed_when: false
+
+- name: Add External Secrets Helm repository
+  ansible.builtin.command: helm repo add external-secrets https://charts.external-secrets.io --force-update
+  changed_when: false
+
+- name: Add ingress-nginx Helm repository
+  ansible.builtin.command: helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx --force-update
+  changed_when: false
+
+- name: Add cert-manager Helm repository
+  ansible.builtin.command: helm repo add jetstack https://charts.jetstack.io --force-update
+  changed_when: false
+
+- name: Update Helm repositories
+  ansible.builtin.command: helm repo update
+  changed_when: false
+
+- name: Create directory for pinned Helm values
+  ansible.builtin.file:
+    path: /etc/taskpulse/helm
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Render pinned Helm values
+  ansible.builtin.template:
+    src: "helm-values/{{ item.values_template }}"
+    dest: "/etc/taskpulse/helm/{{ item.name }}.yaml"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: "{{ platform_helm_releases }}"
+
+- name: Install platform Helm releases
+  ansible.builtin.include_tasks: install_helm_release.yml
+  loop: "{{ platform_helm_releases }}"
+  loop_control:
+    loop_var: helm_release
+
+- name: Wait for cert-manager ClusterIssuer CRD
+  ansible.builtin.command: kubectl wait --for=condition=Established crd/clusterissuers.cert-manager.io --timeout=180s
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  changed_when: false
+
+- name: Render Let's Encrypt staging ClusterIssuer
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/../gitops/cluster/cert-manager/cluster-issuer-staging.yaml"
+    dest: /tmp/taskpulse-cluster-issuer-staging.yaml
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Render Let's Encrypt production ClusterIssuer
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/../gitops/cluster/cert-manager/cluster-issuer-prod.yaml"
+    dest: /tmp/taskpulse-cluster-issuer-prod.yaml
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Apply Let's Encrypt ClusterIssuers
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - apply
+      - -f
+      - "{{ item }}"
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  loop:
+    - /tmp/taskpulse-cluster-issuer-staging.yaml
+    - /tmp/taskpulse-cluster-issuer-prod.yaml
+  register: issuer_apply
+  changed_when: "' created' in issuer_apply.stdout or ' configured' in issuer_apply.stdout"
+
+- name: Wait for External Secrets ClusterSecretStore CRD
+  ansible.builtin.command: kubectl wait --for=condition=Established crd/clustersecretstores.external-secrets.io --timeout=180s
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  changed_when: false
+
+- name: Copy cluster SecretStore and namespace isolation manifests
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../gitops/cluster/{{ item }}"
+    dest: "/tmp/taskpulse-{{ item }}"
+    owner: root
+    group: root
+    mode: "0600"
+  loop:
+    - cluster-secret-store.yaml
+    - namespace-isolation.yaml
+
+- name: Apply cluster SecretStore and namespace isolation
+  ansible.builtin.command:
+    argv:
+      - kubectl
+      - apply
+      - -f
+      - "/tmp/taskpulse-{{ item }}"
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  loop:
+    - cluster-secret-store.yaml
+    - namespace-isolation.yaml
+  register: cluster_manifest_apply
+  changed_when: "' created' in cluster_manifest_apply.stdout or ' configured' in cluster_manifest_apply.stdout"
+
+- name: Copy Argo CD Application definitions
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../gitops/argocd/"
+    dest: /tmp/taskpulse-argocd/
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Apply Argo CD Applications
+  ansible.builtin.command: kubectl apply -f /tmp/taskpulse-argocd/
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  register: argocd_apps_apply
+  changed_when: "' created' in argocd_apps_apply.stdout or ' configured' in argocd_apps_apply.stdout"
+
+- name: Install TaskPulse backup script
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../scripts/backup.sh"
+    dest: /usr/local/bin/taskpulse-backup.sh
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install TaskPulse backup cron template source
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../scripts/taskpulse-backup.cron"
+    dest: /usr/local/bin/taskpulse-backup.cron
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Create backup settings file when absent
+  ansible.builtin.copy:
+    dest: /etc/taskpulse/backup.env
+    content: |
+      # Set BACKUP_BUCKET to the Terraform backup bucket output.
+      BACKUP_BUCKET=taskpulse-db-backups-change-me-unique
+    owner: root
+    group: root
+    mode: "0640"
+    force: false
+
+- name: Install PostgreSQL backup cron
+  ansible.builtin.template:
+    src: taskpulse-backup.cron.j2
+    dest: /etc/cron.d/taskpulse-backup
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Enable and start cron
+  ansible.builtin.service:
+    name: cron
+    state: started
+    enabled: true
+
+- name: Remove rendered bootstrap manifests
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /tmp/taskpulse-cluster-issuer-staging.yaml
+    - /tmp/taskpulse-cluster-issuer-prod.yaml
+    - /tmp/taskpulse-cluster-secret-store.yaml
+    - /tmp/taskpulse-namespace-isolation.yaml
+    - /tmp/taskpulse-argocd

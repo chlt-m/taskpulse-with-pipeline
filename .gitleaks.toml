@@ -1,0 +1,30 @@
+# TaskPulse Mini — Gitleaks configuration (Milestone 5)
+# Extends default rules; only allowlists intentional examples and docs.
+
+title = "TaskPulse Gitleaks"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow intentional placeholders and non-secret documentation paths"
+paths = [
+  '''(^|/)\.env\.example$''',
+  '''(^|/)[^/]*\.tfvars\.example$''',
+  '''(^|/)secret\.yaml\.example$''',
+  '''(^|/)infra/gitops/.*/secret\.yaml\.example$''',
+  '''(^|/)docs/.*''',
+  '''(^|/)services/[^/]+/tests/.*''',
+  '''(^|/)PLAN\.md$''',
+  '''(^|/)plan_application\.md$''',
+  '''(^|/)README\.md$''',
+  '''(^|/)Readme\.md$''',
+  '''(^|/)infra/monitoring/grafana-alerting\.md$''',
+]
+
+regexes = [
+  '''change_me_local_only''',
+  '''DOCKERHUB_USER''',
+  '''YOUR_PUBLIC_IP''',
+  '''yourname''',
+]

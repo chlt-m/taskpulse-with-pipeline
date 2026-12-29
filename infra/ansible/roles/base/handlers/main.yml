@@ -1,0 +1,3 @@
+---
+- name: Apply TaskPulse swap sysctl
+  ansible.builtin.command: sysctl --system

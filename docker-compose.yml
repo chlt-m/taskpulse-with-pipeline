@@ -1,0 +1,79 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: taskpulse-postgres
+    environment:
+      POSTGRES_DB: ${DB_NAME:-taskpulse}
+      POSTGRES_USER: ${DB_USER:-taskpulse_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-change_me_local_only}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-taskpulse_user} -d ${DB_NAME:-taskpulse}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  task-service:
+    build:
+      context: ./services/task-service
+    container_name: taskpulse-task-service
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-taskpulse}
+      DB_USER: ${DB_USER:-taskpulse_user}
+      DB_PASSWORD: ${DB_PASSWORD:-change_me_local_only}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health').read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  status-service:
+    build:
+      context: ./services/status-service
+    container_name: taskpulse-status-service
+    environment:
+      APP_ENV: ${APP_ENV:-local}
+      LOG_LEVEL: ${LOG_LEVEL:-debug}
+      TASK_SERVICE_URL: http://task-service:8000
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://localhost:5173}
+    ports:
+      - "8001:8001"
+    depends_on:
+      task-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health').read()"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  task-ui:
+    build:
+      context: ./services/task-ui
+    container_name: taskpulse-ui
+    ports:
+      - "3000:8080"
+    depends_on:
+      task-service:
+        condition: service_healthy
+      status-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  pgdata:

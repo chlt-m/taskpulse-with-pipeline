@@ -1,0 +1,188 @@
+alertmanager:
+  enabled: false
+
+grafana:
+  enabled: true
+  admin:
+    existingSecret: grafana-admin
+    userKey: admin-user
+    passwordKey: admin-password
+  envFromSecret: grafana-discord
+  defaultDashboardsEnabled: false
+  alerting:
+    contactpoints.yaml:
+      apiVersion: 1
+      contactPoints:
+        - orgId: 1
+          name: discord
+          receivers:
+            - uid: discord
+              type: discord
+              settings:
+                url: $DISCORD_WEBHOOK_URL
+              disableResolveMessage: false
+    rules.yaml:
+      apiVersion: 1
+      groups:
+        - orgId: 1
+          name: taskpulse-kubernetes
+          folder: Kubernetes
+          interval: 1m
+          rules:
+            - uid: taskpulse-pod-not-ready
+              title: PodNotReady
+              condition: A
+              data:
+                - refId: A
+                  relativeTimeRange:
+                    from: 600
+                    to: 0
+                  datasourceUid: prometheus
+                  model:
+                    editorMode: code
+                    expr: 'max by (namespace, pod) (kube_pod_status_ready{condition="true",namespace=~"^(uat|prod|monitoring)$"}) == 0'
+                    instant: true
+                    intervalMs: 1000
+                    maxDataPoints: 43200
+                    refId: A
+                    range: false
+              noDataState: NoData
+              execErrState: Error
+              for: 5m
+              annotations:
+                summary: A TaskPulse pod is not ready.
+                description: A pod in uat, prod, or monitoring has not reported ready for five minutes.
+              labels:
+                severity: warning
+            - uid: taskpulse-pod-crash-loop
+              title: PodCrashLoop
+              condition: A
+              data:
+                - refId: A
+                  relativeTimeRange:
+                    from: 600
+                    to: 0
+                  datasourceUid: prometheus
+                  model:
+                    editorMode: code
+                    expr: 'max by (namespace, pod, container) (kube_pod_container_status_waiting_reason{reason="CrashLoopBackOff",namespace=~"^(uat|prod|monitoring)$"}) > 0'
+                    instant: true
+                    intervalMs: 1000
+                    maxDataPoints: 43200
+                    refId: A
+                    range: false
+              noDataState: NoData
+              execErrState: Error
+              for: 2m
+              annotations:
+                summary: A TaskPulse container is crash-looping.
+                description: A container in uat, prod, or monitoring is in CrashLoopBackOff.
+              labels:
+                severity: warning
+            - uid: taskpulse-node-memory-high
+              title: NodeMemoryHigh
+              condition: A
+              data:
+                - refId: A
+                  relativeTimeRange:
+                    from: 600
+                    to: 0
+                  datasourceUid: prometheus
+                  model:
+                    editorMode: code
+                    expr: '100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 85'
+                    instant: true
+                    intervalMs: 1000
+                    maxDataPoints: 43200
+                    refId: A
+                    range: false
+              noDataState: NoData
+              execErrState: Error
+              for: 5m
+              annotations:
+                summary: Node memory usage is high.
+                description: The k3s host has used more than 85 percent of memory for five minutes.
+              labels:
+                severity: warning
+    policies.yaml:
+      apiVersion: 1
+      policies:
+        - orgId: 1
+          receiver: discord
+          group_by:
+            - grafana_folder
+            - alertname
+          group_wait: 30s
+          group_interval: 5m
+          repeat_interval: 4h
+  persistence:
+    enabled: false
+  resources:
+    requests:
+      cpu: 50m
+      memory: 96Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+  additionalDataSources:
+    - name: Loki
+      type: loki
+      access: proxy
+      url: http://loki.monitoring.svc.cluster.local:3100
+      uid: loki
+      editable: false
+
+kubeControllerManager:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
+kubeScheduler:
+  enabled: false
+
+kube-state-metrics:
+  resources:
+    requests:
+      cpu: 25m
+      memory: 48Mi
+    limits:
+      cpu: 150m
+      memory: 128Mi
+
+prometheus:
+  enabled: true
+  prometheusSpec:
+    retention: 2d
+    retentionSize: 2GB
+    scrapeInterval: 30s
+    evaluationInterval: 30s
+    serviceMonitorSelectorNilUsesHelmValues: false
+    serviceMonitorNamespaceSelector: {}
+    podMonitorSelectorNilUsesHelmValues: false
+    podMonitorNamespaceSelector: {}
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        cpu: 500m
+        memory: 512Mi
+
+prometheusOperator:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 96Mi
+    limits:
+      cpu: 200m
+      memory: 192Mi
+
+prometheus-node-exporter:
+  resources:
+    requests:
+      cpu: 20m
+      memory: 32Mi
+    limits:
+      cpu: 100m
+      memory: 64Mi

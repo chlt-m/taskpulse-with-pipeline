@@ -1,0 +1,60 @@
+---
+- name: Install base packages and Java for Jenkins
+  ansible.builtin.apt:
+    name:
+      - ca-certificates
+      - cron
+      - curl
+      - fontconfig
+      - git
+      - gnupg
+      - jq
+      - openjdk-21-jre
+      - python3-apt
+      - unzip
+      - wget
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Check currently active swap devices
+  ansible.builtin.command: swapon --noheadings --show=NAME
+  register: active_swap
+  changed_when: false
+
+- name: Create swap file
+  ansible.builtin.command: "fallocate -l {{ swap_size }} /swapfile"
+  args:
+    creates: /swapfile
+  when: "'/swapfile' not in active_swap.stdout_lines"
+
+- name: Set swap file permissions
+  ansible.builtin.file:
+    path: /swapfile
+    owner: root
+    group: root
+    mode: "0600"
+  when: "'/swapfile' not in active_swap.stdout_lines"
+
+- name: Initialize swap file
+  ansible.builtin.command: mkswap /swapfile
+  when: "'/swapfile' not in active_swap.stdout_lines"
+
+- name: Enable swap file
+  ansible.builtin.command: swapon /swapfile
+  when: "'/swapfile' not in active_swap.stdout_lines"
+
+- name: Persist swap file in fstab
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    line: /swapfile none swap sw 0 0
+    state: present
+
+- name: Configure low swap usage
+  ansible.builtin.copy:
+    dest: /etc/sysctl.d/99-taskpulse-swap.conf
+    content: "vm.swappiness=10\n"
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Apply TaskPulse swap sysctl

@@ -1,0 +1,49 @@
+# Environment & Secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+kubeconfig*
+*secret*.yaml
+!*.secret.yaml.example
+!secret.yaml.example
+!infra/gitops/**/external-secret.yaml
+!infra/gitops/base/dockerhub-pull-secret.yaml
+!infra/gitops/cluster/cluster-secret-store.yaml
+infra/ansible/inventory.ini
+infra/ansible/group_vars/all.yml
+
+# Terraform state & sensitive vars
+*.tfstate
+*.tfstate.*
+.terraform/
+*.tfvars
+!*.tfvars.example
+crash.log
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.coverage
+
+# Node / React / Vite
+node_modules/
+dist/
+build/
+.vite/
+npm-debug.log*
+
+# Docker / OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
+
+# Notetaker
+note.md
