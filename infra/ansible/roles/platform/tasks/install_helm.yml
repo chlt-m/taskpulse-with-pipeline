@@ -4,6 +4,7 @@
   register: helm_installed
   changed_when: false
   failed_when: false
+  check_mode: false
 
 - name: Select Helm download architecture
   ansible.builtin.set_fact:
@@ -26,7 +27,9 @@
     src: /tmp/taskpulse-helm.tar.gz
     dest: /tmp
     remote_src: true
-  when: helm_installed.rc != 0 or helm_version not in helm_installed.stdout
+  when:
+    - not ansible_check_mode
+    - helm_installed.rc != 0 or helm_version not in helm_installed.stdout
 
 - name: Install Helm binary
   ansible.builtin.copy:
@@ -36,7 +39,9 @@
     owner: root
     group: root
     mode: "0755"
-  when: helm_installed.rc != 0 or helm_version not in helm_installed.stdout
+  when:
+    - not ansible_check_mode
+    - helm_installed.rc != 0 or helm_version not in helm_installed.stdout
 
 - name: Remove Helm installation archive and extracted directory
   ansible.builtin.file:
@@ -45,4 +50,6 @@
   loop:
     - /tmp/taskpulse-helm.tar.gz
     - "/tmp/linux-{{ helm_arch }}"
-  when: helm_installed.rc != 0 or helm_version not in helm_installed.stdout
+  when:
+    - not ansible_check_mode
+    - helm_installed.rc != 0 or helm_version not in helm_installed.stdout

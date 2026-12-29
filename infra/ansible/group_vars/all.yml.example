@@ -8,6 +8,6 @@ backup_bucket_name: ""
 gitleaks_version: latest
 helm_version: v3.17.2
 argocd_chart_version: 7.8.23
-external_secrets_chart_version: 0.14.4
+external_secrets_chart_version: 0.16.0
 ingress_nginx_chart_version: 4.12.1
 cert_manager_chart_version: 1.17.2

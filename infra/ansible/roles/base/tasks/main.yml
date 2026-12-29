@@ -22,11 +22,41 @@
   register: active_swap
   changed_when: false
 
+- name: Check swap file
+  ansible.builtin.stat:
+    path: /swapfile
+  register: swap_file
+
+- name: Set swap state facts
+  ansible.builtin.set_fact:
+    swap_file_active: "{{ '/swapfile' in active_swap.stdout_lines }}"
+    swap_file_exists: "{{ swap_file.stat.exists }}"
+
+- name: Fail when active swap has no backing file
+  ansible.builtin.fail:
+    msg: /swapfile is active but its backing file is absent; disable the active swap and rerun Ansible.
+  when:
+    - swap_file_active
+    - not swap_file_exists
+
 - name: Create swap file
   ansible.builtin.command: "fallocate -l {{ swap_size }} /swapfile"
   args:
     creates: /swapfile
-  when: "'/swapfile' not in active_swap.stdout_lines"
+  when:
+    - not swap_file_active
+    - not swap_file_exists
+
+- name: Recheck swap file
+  ansible.builtin.stat:
+    path: /swapfile
+  register: swap_file_after_create
+
+- name: Require swap file to exist
+  ansible.builtin.assert:
+    that:
+      - swap_file_after_create.stat.exists
+    fail_msg: /swapfile was not created; check fallocate and filesystem permissions.
 
 - name: Set swap file permissions
   ansible.builtin.file:
@@ -34,15 +64,15 @@
     owner: root
     group: root
     mode: "0600"
-  when: "'/swapfile' not in active_swap.stdout_lines"
+  when: not swap_file_active
 
 - name: Initialize swap file
   ansible.builtin.command: mkswap /swapfile
-  when: "'/swapfile' not in active_swap.stdout_lines"
+  when: not swap_file_active
 
 - name: Enable swap file
   ansible.builtin.command: swapon /swapfile
-  when: "'/swapfile' not in active_swap.stdout_lines"
+  when: not swap_file_active
 
 - name: Persist swap file in fstab
   ansible.builtin.lineinfile:
