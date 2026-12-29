@@ -10,6 +10,10 @@ data "aws_iam_policy_document" "ec2_assume_role" {
   }
 }
 
+data "aws_kms_alias" "ssm" {
+  name = "alias/aws/ssm"
+}
+
 resource "aws_iam_role" "ec2_role" {
   name               = "${local.name_prefix}-ec2-role"
   assume_role_policy = data.aws_iam_policy_document.ec2_assume_role.json
@@ -48,6 +52,18 @@ data "aws_iam_policy_document" "ec2_permissions" {
     ]
     resources = [
       "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${var.ssm_parameter_prefix}/*",
+    ]
+  }
+
+  # Decrypt SecureString parameters encrypted by the AWS-managed SSM KMS key.
+  statement {
+    sid    = "DecryptTaskPulseSSMParameters"
+    effect = "Allow"
+    actions = [
+      "kms:Decrypt",
+    ]
+    resources = [
+      data.aws_kms_alias.ssm.target_key_arn,
     ]
   }
 }
