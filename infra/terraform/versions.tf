@@ -17,6 +17,7 @@ provider "aws" {
       Project     = var.project_name
       Environment = var.environment
       ManagedBy   = "Terraform"
+      Repository  = "chlt-m/taskpulse-with-pipeline"
     }
   }
 }
