@@ -1,20 +1,5 @@
-data "aws_ami" "ubuntu_2404" {
-  most_recent = true
-  owners      = ["099720109477"] # Canonical
-
-  filter {
-    name   = "name"
-    values = ["ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*"]
-  }
-
-  filter {
-    name   = "virtualization-type"
-    values = ["hvm"]
-  }
-}
-
 resource "aws_instance" "k3s_host" {
-  ami                         = data.aws_ami.ubuntu_2404.id
+  ami                         = var.ec2_ami_id
   instance_type               = var.instance_type
   subnet_id                   = local.selected_subnet_id
   vpc_security_group_ids      = [aws_security_group.k3s_host.id]

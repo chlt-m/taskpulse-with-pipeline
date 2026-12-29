@@ -33,6 +33,7 @@ on:
 #     - TF_STATE_BUCKET              (S3 bucket from bootstrap)
 #     - TF_VAR_backup_bucket_name    (globally unique S3 bucket for DB backups)
 #     - TF_VAR_availability_zone     (optional, e.g. ap-southeast-1a)
+#     - TF_VAR_ec2_ami_id            (optional, pin a specific Ubuntu 24.04 AMI ID)
 #   Environment:
 #     - infra-prod (enable Required Reviewers before apply/destroy)
 
@@ -121,6 +122,7 @@ jobs:
           TF_VAR_ec2_key_name: ${{ secrets.TF_VAR_ec2_key_name }}
           TF_VAR_allowed_admin_cidr: ${{ secrets.TF_VAR_allowed_admin_cidr }}
           TF_VAR_availability_zone: ${{ vars.TF_VAR_availability_zone }}
+          TF_VAR_ec2_ami_id: ${{ vars.TF_VAR_ec2_ami_id }}
           TF_VAR_backup_bucket_name: ${{ vars.TF_VAR_backup_bucket_name }}
         run: |
           # Empty GitHub secret/var values are not Terraform null/defaults.
@@ -130,6 +132,9 @@ jobs:
           fi
           if [[ -z "${TF_VAR_availability_zone:-}" ]]; then
             unset TF_VAR_availability_zone
+          fi
+          if [[ -z "${TF_VAR_ec2_ami_id:-}" ]]; then
+            unset TF_VAR_ec2_ami_id
           fi
 
           plan_args=(-input=false -no-color -out=tfplan)
