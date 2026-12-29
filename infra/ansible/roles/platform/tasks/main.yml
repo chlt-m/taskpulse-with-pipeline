@@ -169,7 +169,7 @@
     dest: /etc/taskpulse/backup.env
     content: |
       # Set BACKUP_BUCKET to the Terraform backup bucket output.
-      BACKUP_BUCKET=taskpulse-db-backups-change-me-unique
+      BACKUP_BUCKET={{ backup_bucket_name }}
     owner: root
     group: root
     mode: "0640"
