@@ -20,22 +20,24 @@ for var_name in TF_VAR_allowed_admin_cidr TF_VAR_availability_zone TF_VAR_ec2_am
 done
 
 work_dir="$(mktemp -d "${RUNNER_TEMP:?}/terraform-ci.XXXXXXXX")"
-trap 'rm -f "$work_dir/tfplan" "$work_dir/terraform.log"; rmdir "$work_dir"' EXIT
+trap 'rm -f "$work_dir/tfplan" "$work_dir/terraform.log" "$work_dir/terraform.stderr"; rmdir "$work_dir"' EXIT
 
 plan_args=(-input=false -no-color "-out=$work_dir/tfplan")
 if [[ "$TF_ACTION" == "destroy" ]]; then
   plan_args+=(-destroy)
 fi
 
-if ! terraform plan "${plan_args[@]}" >"$work_dir/terraform.log" 2>&1; then
-  echo "::error::Terraform plan failed. Inspect diagnostics locally in a secure environment." >&2
+if ! terraform plan "${plan_args[@]}" >"$work_dir/terraform.log" 2>"$work_dir/terraform.stderr"; then
+  echo "::error::Terraform plan failed. See diagnostics below." >&2
+  sed 's/^/  /' "$work_dir/terraform.stderr" >&2
   exit 1
 fi
 echo "Terraform plan completed. Plan details are not published."
 
 if [[ "$TF_ACTION" != "plan" ]]; then
-  if ! terraform apply -input=false -no-color -auto-approve "$work_dir/tfplan" >"$work_dir/terraform.log" 2>&1; then
-    echo "::error::Terraform apply failed. Inspect diagnostics and state locally in a secure environment; changes may be partial." >&2
+  if ! terraform apply -input=false -no-color -auto-approve "$work_dir/tfplan" >"$work_dir/terraform.log" 2>"$work_dir/terraform.stderr"; then
+    echo "::error::Terraform apply failed. See diagnostics below; changes may be partial." >&2
+    sed 's/^/  /' "$work_dir/terraform.stderr" >&2
     exit 1
   fi
   echo "Terraform $TF_ACTION completed."
