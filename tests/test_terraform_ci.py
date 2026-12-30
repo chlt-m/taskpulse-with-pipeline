@@ -28,8 +28,8 @@ class TerraformCITest(unittest.TestCase):
             mock.write_text(
                 "#!/usr/bin/env bash\n"
                 "echo \"$*\" >> \"$MOCK_CALLS\"\n"
-                "echo FAKE_SENSITIVE_VALUE\n"
-                "echo FAKE_SENSITIVE_VALUE >&2\n"
+                "echo FAKE_PLAN_OR_OUTPUT\n"
+                "echo \"FAKE_DIAGNOSTIC_$1\" >&2\n"
                 "if [[ \"$1\" == \"$MOCK_FAILURE\" ]]; then exit 1; fi\n"
                 "if [[ \"$1\" == plan ]]; then\n"
                 "  for arg in \"$@\"; do\n"
@@ -63,13 +63,14 @@ class TerraformCITest(unittest.TestCase):
                 check=False,
             )
             commands = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
-            self.assertNotIn("FAKE_SENSITIVE_VALUE", result.stdout + result.stderr)
+            self.assertNotIn("FAKE_PLAN_OR_OUTPUT", result.stdout + result.stderr)
             self.assertFalse(list(temp.glob("terraform-ci.*")))
             return result, commands
 
     def test_plan_does_not_apply(self):
         result, calls = self.run_ci("plan")
         self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("FAKE_DIAGNOSTIC", result.stdout + result.stderr)
         self.assertEqual(len(calls), 1)
         self.assertTrue(calls[0].startswith("plan "))
 
@@ -78,16 +79,20 @@ class TerraformCITest(unittest.TestCase):
             with self.subTest(action=action):
                 result, calls = self.run_ci(action)
                 self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn("FAKE_DIAGNOSTIC", result.stdout + result.stderr)
                 self.assertEqual(len(calls), 2)
                 self.assertEqual("-destroy" in calls[0], action == "destroy")
                 self.assertTrue(calls[1].startswith("apply "))
 
-    def test_failure_is_reported_without_publishing_details(self):
+    def test_failure_reports_only_failed_command_diagnostics(self):
         for failure in ("plan", "apply"):
             with self.subTest(failure=failure):
                 result, calls = self.run_ci("apply", failure)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(f"Terraform {failure} failed", result.stderr)
+                self.assertIn(f"FAKE_DIAGNOSTIC_{failure}", result.stderr)
+                if failure == "apply":
+                    self.assertNotIn("FAKE_DIAGNOSTIC_plan", result.stderr)
                 self.assertEqual(len(calls), 1 if failure == "plan" else 2)
 
 
