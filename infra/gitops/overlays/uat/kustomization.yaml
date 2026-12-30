@@ -15,13 +15,13 @@ labels:
 images:
 - name: taskpulse-status-service
   newName: zck123/taskpulse-status-service
-  newTag: uat-22f665e69f228e20ae612101a625c853d7bbdb77
+  newTag: uat-1dea1f930c1da88e442daa931ff28686261603d2
 - name: taskpulse-task-service
   newName: zck123/taskpulse-task-service
-  newTag: uat-22f665e69f228e20ae612101a625c853d7bbdb77
+  newTag: uat-1dea1f930c1da88e442daa931ff28686261603d2
 - name: taskpulse-task-ui
   newName: zck123/taskpulse-task-ui
-  newTag: uat-22f665e69f228e20ae612101a625c853d7bbdb77
+  newTag: uat-1dea1f930c1da88e442daa931ff28686261603d2
 
 configMapGenerator:
 - literals:
