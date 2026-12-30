@@ -64,7 +64,7 @@
    - **Secret Scan (`Gitleaks`):** ตรวจสอบหา credential หรือ secret ที่อาจหลุดปะปนใน repository
    - **Build & Vulnerability Scan (`Docker` + `Trivy`):** สร้าง container image พร้อมสแกนหาช่องโหว่ (CVE) ก่อนนำไปใช้งาน
    - **Push Image:** ส่ง image ที่ผ่านเกณฑ์ขึ้น **Docker Hub** โดยติด tag ตาม environment และ commit SHA
-   - **Manifest Update:** อัปเดต image tag ใน GitOps overlay ของฝั่ง `uat` หรือ `prod`; commit ที่ Jenkins สร้างติด `[skip ci]` เพื่อไม่ให้ trigger pipeline วนซ้ำ
+   - **Manifest Update:** อัปเดต image tag ใน GitOps overlay ของฝั่ง `uat` หรือ `prod`; commit ที่ Jenkins สร้างติด `[skip jenkins]` เพื่อไม่ให้ Jenkins pipeline วนซ้ำ โดยไม่ข้าม GitHub Actions
 3. **Continuous Deployment — GitOps (ArgoCD):**
    - **ArgoCD** ตรวจจับการเปลี่ยนแปลงของ manifest ใน Git และทำการ sync สถานะลงสู่ `k3s` cluster ใน namespace ที่สอดคล้องกัน (`uat` หรือ `prod`)
    - หากเกิดปัญหาหลัง deploy สามารถทำ **Rollback** ได้โดยการ revert commit ใน Git เพื่อให้ ArgoCD คืนค่ากลับไปยังเวอร์ชันก่อนหน้า

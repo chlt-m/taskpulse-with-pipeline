@@ -45,7 +45,8 @@ pipeline {
           env.IMAGE_TAG = "${env.ENV_NAME}-${env.GIT_SHA}"
           env.OVERLAY_DIR = "infra/gitops/overlays/${env.ENV_NAME}"
 
-          if (env.IS_PULL_REQUEST != 'true' && env.GIT_COMMIT_SUBJECT.contains('[skip ci]')) {
+          if (env.IS_PULL_REQUEST != 'true' &&
+              (env.GIT_COMMIT_SUBJECT.contains('[skip jenkins]') || env.GIT_COMMIT_SUBJECT.contains('[skip ci]'))) {
             env.SKIP_PIPELINE = 'true'
             echo 'Skipping CI-generated GitOps commit.'
           } else {
@@ -326,7 +327,7 @@ pipeline {
             fi
 
             git add ${env.OVERLAY_DIR}/kustomization.yaml
-            git commit -m "ci: deploy ${env.ENV_NAME} images ${env.IMAGE_TAG} [skip ci]"
+            git commit -m "ci: deploy ${env.ENV_NAME} images ${env.IMAGE_TAG} [skip jenkins]"
 
             ORIGIN_URL=\$(git config --get remote.origin.url)
             case "\$ORIGIN_URL" in
