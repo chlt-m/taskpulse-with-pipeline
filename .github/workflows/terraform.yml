@@ -93,7 +93,7 @@ jobs:
             fi
           done
           exit "$missing"
-
+          
       - name: Configure AWS credentials via OIDC
         if: github.event_name != 'pull_request'
         uses: aws-actions/configure-aws-credentials@v4
