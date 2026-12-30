@@ -182,6 +182,11 @@ pipeline {
       steps {
         withCredentials([string(credentialsId: 'github-api-token', variable: 'GH_API_TOKEN')]) {
           script {
+            if (env.BRANCH_NAME_SAFE == 'dev') {
+              env.PUBLISH_ALLOWED = 'true'
+              echo 'Direct push to dev allowed; publishing enabled.'
+              return
+            }
             env.PUBLISH_ALLOWED = sh(
               script: '''#!/bin/bash
                 set -euo pipefail
