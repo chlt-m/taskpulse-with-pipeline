@@ -33,6 +33,7 @@ variable "environment" {
 variable "allowed_ssh_cidr" {
   description = "Required. Set GitHub Secret TF_VAR_allowed_ssh_cidr to the trusted public IPv4 CIDR for SSH, usually YOUR_PUBLIC_IP/32."
   type        = string
+  sensitive   = true
 }
 
 variable "allowed_admin_cidr" {
@@ -40,11 +41,13 @@ variable "allowed_admin_cidr" {
   type        = string
   default     = null
   nullable    = true
+  sensitive   = true
 }
 
 variable "ec2_key_name" {
   description = "Required. Set GitHub Secret TF_VAR_ec2_key_name to the name of an existing EC2 Key Pair in the deployment region; this is not the .pem file."
   type        = string
+  sensitive   = true
 }
 
 variable "ec2_ami_id" {

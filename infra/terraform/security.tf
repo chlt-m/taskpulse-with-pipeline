@@ -39,7 +39,7 @@ resource "aws_vpc_security_group_ingress_rule" "https" {
 
 # Jenkins UI (optional: created only when allowed_admin_cidr is provided)
 resource "aws_vpc_security_group_ingress_rule" "jenkins_admin" {
-  count = var.allowed_admin_cidr != null ? 1 : 0
+  count = nonsensitive(var.allowed_admin_cidr != null) ? 1 : 0
 
   security_group_id = aws_security_group.k3s_host.id
   description       = "Direct Jenkins access from allowed admin CIDR"

@@ -5,3 +5,5 @@ resources:
   - cluster-secret-store.yaml
   - monitoring-secrets.yaml
   - namespace-isolation.yaml
+  - admin-ingress.yaml
+  - dockerhub-cleanup-rbac.yaml

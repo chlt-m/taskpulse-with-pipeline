@@ -1,0 +1,18 @@
+apiVersion: discovery.k8s.io/v1
+kind: EndpointSlice
+metadata:
+  name: jenkins-host
+  namespace: cicd
+  labels:
+    kubernetes.io/service-name: jenkins-host
+    endpointslice.kubernetes.io/managed-by: taskpulse-ansible
+addressType: IPv4
+ports:
+  - name: http
+    protocol: TCP
+    port: 8080
+endpoints:
+  - addresses:
+      - {{ jenkins_backend_ipv4 | to_json }}
+    conditions:
+      ready: true
