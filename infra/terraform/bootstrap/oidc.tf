@@ -85,9 +85,12 @@ data "aws_iam_policy_document" "github_actions_permissions" {
       "ec2:ModifyInstanceAttribute",
       "ec2:ModifyNetworkInterfaceAttribute",
       "ec2:ModifySecurityGroupRules",
+      "ec2:ModifyVolume",
       "ec2:RevokeSecurityGroupEgress",
       "ec2:RevokeSecurityGroupIngress",
       "ec2:RunInstances",
+      "ec2:StartInstances",
+      "ec2:StopInstances",
       "ec2:TerminateInstances",
     ]
     resources = ["*"]

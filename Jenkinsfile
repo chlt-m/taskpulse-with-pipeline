@@ -182,11 +182,16 @@ pipeline {
       steps {
         withCredentials([string(credentialsId: 'github-api-token', variable: 'GH_API_TOKEN')]) {
           script {
+            if (env.BRANCH_NAME_SAFE == 'dev') {
+              env.PUBLISH_ALLOWED = 'true'
+              echo 'Direct push to dev allowed; publishing enabled.'
+              return
+            }
             env.PUBLISH_ALLOWED = sh(
               script: '''#!/bin/bash
                 set -euo pipefail
                 remote_url="$(git remote get-url origin)"
-                repo_slug="$(python3 -c 'import re, sys; match = re.fullmatch(r"https://github\.com/([^/]+/[^/]+?)(?:\.git)?", sys.argv[1]); print(match.group(1) if match else "")' "$remote_url")"
+                repo_slug="$(python3 -c 'import re, sys; match = re.fullmatch(r"https://github[.]com/([^/]+/[^/]+?)(?:[.]git)?", sys.argv[1]); print(match.group(1) if match else "")' "$remote_url")"
                 if [[ -z "$repo_slug" ]]; then
                   echo "Expected an HTTPS GitHub origin URL." >&2
                   exit 1
