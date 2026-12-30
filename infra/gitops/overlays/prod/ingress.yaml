@@ -12,11 +12,11 @@ spec:
   ingressClassName: nginx
   tls:
     - hosts:
-        - app.example.com
+        - app.cltdev.xyz
       secretName: taskpulse-prod-tls
   rules:
     # Replace with the production hostname configured in Cloudflare DNS.
-    - host: app.example.com
+    - host: app.cltdev.xyz
       http:
         paths:
           - path: /

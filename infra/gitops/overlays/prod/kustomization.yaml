@@ -33,4 +33,4 @@ configMapGenerator:
       - DB_PORT=5432
       - DB_NAME=taskpulse
       - TASK_SERVICE_URL=http://task-service:8000
-      - CORS_ORIGINS=https://app.example.com
+      - CORS_ORIGINS=https://app.cltdev.xyz

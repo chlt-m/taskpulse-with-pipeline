@@ -12,11 +12,11 @@ spec:
   ingressClassName: nginx
   tls:
     - hosts:
-        - uat.example.com
+        - uat.cltdev.xyz
       secretName: taskpulse-uat-tls
   rules:
     # Replace with the UAT hostname configured in Cloudflare DNS.
-    - host: uat.example.com
+    - host: uat.cltdev.xyz
       http:
         paths:
           - path: /
