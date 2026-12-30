@@ -4,33 +4,32 @@ kind: Kustomization
 namespace: prod
 
 resources:
-  - ../../base
-  - external-secret.yaml
-  - ingress.yaml
+- ../../base
+- external-secret.yaml
+- ingress.yaml
 
 labels:
-  - pairs:
-      app.kubernetes.io/environment: prod
-    includeSelectors: false
+- pairs:
+    app.kubernetes.io/environment: prod
 
 images:
-  - name: taskpulse-task-service
-    newName: DOCKERHUB_USER/taskpulse-task-service
-    newTag: prod-placeholder
-  - name: taskpulse-status-service
-    newName: DOCKERHUB_USER/taskpulse-status-service
-    newTag: prod-placeholder
-  - name: taskpulse-task-ui
-    newName: DOCKERHUB_USER/taskpulse-task-ui
-    newTag: prod-placeholder
+- name: taskpulse-status-service
+  newName: zck123/taskpulse-status-service
+  newTag: prod-f24df82a44b218622435c608401035bacf0e5dd0
+- name: taskpulse-task-service
+  newName: zck123/taskpulse-task-service
+  newTag: prod-f24df82a44b218622435c608401035bacf0e5dd0
+- name: taskpulse-task-ui
+  newName: zck123/taskpulse-task-ui
+  newTag: prod-f24df82a44b218622435c608401035bacf0e5dd0
 
 configMapGenerator:
-  - name: taskpulse-config
-    literals:
-      - APP_ENV=prod
-      - LOG_LEVEL=info
-      - DB_HOST=postgres
-      - DB_PORT=5432
-      - DB_NAME=taskpulse
-      - TASK_SERVICE_URL=http://task-service:8000
-      - CORS_ORIGINS=https://app.example.com
+- literals:
+  - APP_ENV=prod
+  - LOG_LEVEL=info
+  - DB_HOST=postgres
+  - DB_PORT=5432
+  - DB_NAME=taskpulse
+  - TASK_SERVICE_URL=http://task-service:8000
+  - CORS_ORIGINS=https://app.example.com
+  name: taskpulse-config
