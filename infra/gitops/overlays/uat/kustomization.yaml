@@ -4,25 +4,24 @@ kind: Kustomization
 namespace: uat
 
 resources:
-  - ../../base
-  - external-secret.yaml
-  - ingress.yaml
+- ../../base
+- external-secret.yaml
+- ingress.yaml
 
 labels:
-  - pairs:
-      app.kubernetes.io/environment: uat
-    includeSelectors: false
+- pairs:
+    app.kubernetes.io/environment: uat
 
 images:
-  - name: taskpulse-task-service
-    newName: DOCKERHUB_USER/taskpulse-task-service
-    newTag: uat-placeholder
-  - name: taskpulse-status-service
-    newName: DOCKERHUB_USER/taskpulse-status-service
-    newTag: uat-placeholder
-  - name: taskpulse-task-ui
-    newName: DOCKERHUB_USER/taskpulse-task-ui
-    newTag: uat-placeholder
+- name: taskpulse-status-service
+  newName: zck123/taskpulse-status-service
+  newTag: uat-322f21e33850f2aff89f0d08265eb8a76c70d0ea
+- name: taskpulse-task-service
+  newName: zck123/taskpulse-task-service
+  newTag: uat-322f21e33850f2aff89f0d08265eb8a76c70d0ea
+- name: taskpulse-task-ui
+  newName: zck123/taskpulse-task-ui
+  newTag: uat-322f21e33850f2aff89f0d08265eb8a76c70d0ea
 
 configMapGenerator:
   - name: taskpulse-config
