@@ -1,0 +1,18 @@
+controller:
+  ingressClass: nginx-admin
+  ingressClassResource:
+    name: nginx-admin
+    enabled: true
+    default: false
+    controllerValue: k8s.io/ingress-nginx-admin
+  containerPort:
+    https: 8443
+  extraArgs:
+    https-port: "8443"
+  admissionWebhooks:
+    port: 9443
+  service:
+    type: LoadBalancer
+    enableHttp: false
+    ports:
+      https: 8443

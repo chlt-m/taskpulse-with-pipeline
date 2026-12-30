@@ -1,10 +1,35 @@
 import { ApiErrorBody, ApiSuccess, StatusSummary, Task, TaskStatus } from "../types/task";
 
+const AUTH_KEY = "taskpulse-auth";
+
+export function isLoggedIn(): boolean {
+  return sessionStorage.getItem(AUTH_KEY) !== null;
+}
+
+// nginx checks the credentials; the UI only keeps the header it accepted.
+export async function login(username: string, password: string): Promise<void> {
+  const auth = `Basic ${btoa(`${username}:${password}`)}`;
+  const response = await fetch("/api/v1/summary", { headers: { Authorization: auth } });
+  if (!response.ok) {
+    throw new Error(response.status === 401 ? "Wrong username or password" : `Login failed (${response.status})`);
+  }
+  sessionStorage.setItem(AUTH_KEY, auth);
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
     ...init,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: sessionStorage.getItem(AUTH_KEY) ?? "",
+      ...(init?.headers ?? {}),
+    },
   });
+
+  if (response.status === 401) {
+    sessionStorage.removeItem(AUTH_KEY);
+    window.location.reload();
+  }
 
   const payload = (await response.json()) as ApiSuccess<T> | ApiErrorBody;
   if (!response.ok || !payload.success) {

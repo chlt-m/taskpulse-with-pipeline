@@ -8,15 +8,18 @@ metadata:
   annotations:
     # Use staging until DNS and HTTP-01 validation are confirmed; then switch to letsencrypt-prod.
     cert-manager.io/cluster-issuer: letsencrypt-staging
+    # Per client IP.
+    nginx.ingress.kubernetes.io/limit-rps: "10"
+    nginx.ingress.kubernetes.io/limit-connections: "20"
 spec:
   ingressClassName: nginx
   tls:
     - hosts:
-        - uat.example.com
+        - uat.cltdev.xyz
       secretName: taskpulse-uat-tls
   rules:
     # Replace with the UAT hostname configured in Cloudflare DNS.
-    - host: uat.example.com
+    - host: uat.cltdev.xyz
       http:
         paths:
           - path: /

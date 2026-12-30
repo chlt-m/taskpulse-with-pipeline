@@ -5,11 +5,17 @@ on:
     branches: [main, dev]
     paths:
       - "infra/terraform/**"
+      - "!infra/terraform/bootstrap/**"
+      - "!infra/terraform/**/*.md"
+      - "!infra/terraform/*.example"
       - ".github/workflows/terraform.yml"
   push:
     branches: [main]
     paths:
       - "infra/terraform/**"
+      - "!infra/terraform/bootstrap/**"
+      - "!infra/terraform/**/*.md"
+      - "!infra/terraform/*.example"
       - ".github/workflows/terraform.yml"
   workflow_dispatch:
     inputs:
@@ -22,20 +28,6 @@ on:
           - plan
           - apply
           - destroy
-
-# Required GitHub Repository / Environment configuration (see note.md):
-#   Secrets:
-#     - AWS_ROLE_TO_ASSUME        (IAM Role ARN from bootstrap output github_actions_role_arn)
-#     - TF_VAR_allowed_ssh_cidr   (e.g. YOUR_PUBLIC_IP/32)
-#     - TF_VAR_ec2_key_name       (AWS EC2 Key Pair name — required)
-#     - TF_VAR_allowed_admin_cidr (optional, only if opening Jenkins :8080)
-#   Variables:
-#     - TF_STATE_BUCKET              (S3 bucket from bootstrap)
-#     - TF_VAR_backup_bucket_name    (globally unique S3 bucket for DB backups)
-#     - TF_VAR_availability_zone     (optional, e.g. ap-southeast-1a)
-#     - TF_VAR_ec2_ami_id            (optional, pin a specific Ubuntu 24.04 AMI ID)
-#   Environment:
-#     - infra-prod (enable Required Reviewers before apply/destroy)
 
 permissions:
   id-token: write
@@ -53,47 +45,19 @@ defaults:
 jobs:
   plan:
     name: Terraform Plan
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.action == 'plan')
     runs-on: ubuntu-latest
-    outputs:
-      destroy_mode: ${{ steps.mode.outputs.destroy_mode }}
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Determine plan mode
-        id: mode
-        run: |
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.action }}" == "destroy" ]]; then
-            echo "destroy_mode=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "destroy_mode=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Validate required GitHub config
-        if: github.event_name != 'pull_request'
-        env:
-          AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
-          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
-          TF_VAR_allowed_ssh_cidr: ${{ secrets.TF_VAR_allowed_ssh_cidr }}
-          TF_VAR_ec2_key_name: ${{ secrets.TF_VAR_ec2_key_name }}
-          TF_VAR_backup_bucket_name: ${{ vars.TF_VAR_backup_bucket_name }}
-        run: |
-          missing=0
-          for var_name in AWS_ROLE_TO_ASSUME TF_STATE_BUCKET TF_VAR_allowed_ssh_cidr TF_VAR_ec2_key_name TF_VAR_backup_bucket_name; do
-            if [[ -z "${!var_name:-}" ]]; then
-              echo "::error::Missing required secret or variable: $var_name"
-              missing=1
-            fi
-          done
-          exit "$missing"
-          
       - name: Configure AWS credentials via OIDC
         if: github.event_name != 'pull_request'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
           aws-region: ap-southeast-1
+          mask-aws-account-id: true
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
@@ -118,56 +82,22 @@ jobs:
       - name: Terraform Plan
         if: github.event_name != 'pull_request'
         env:
+          TF_ACTION: plan
+          AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
           TF_VAR_allowed_ssh_cidr: ${{ secrets.TF_VAR_allowed_ssh_cidr }}
           TF_VAR_ec2_key_name: ${{ secrets.TF_VAR_ec2_key_name }}
           TF_VAR_allowed_admin_cidr: ${{ secrets.TF_VAR_allowed_admin_cidr }}
           TF_VAR_availability_zone: ${{ vars.TF_VAR_availability_zone }}
           TF_VAR_ec2_ami_id: ${{ vars.TF_VAR_ec2_ami_id }}
           TF_VAR_backup_bucket_name: ${{ vars.TF_VAR_backup_bucket_name }}
-        run: |
-          # Empty GitHub secret/var values are not Terraform null/defaults.
-          # Unset optional values so their declared Terraform defaults apply.
-          if [[ -z "${TF_VAR_allowed_admin_cidr:-}" ]]; then
-            unset TF_VAR_allowed_admin_cidr
-          fi
-          if [[ -z "${TF_VAR_availability_zone:-}" ]]; then
-            unset TF_VAR_availability_zone
-          fi
-          if [[ -z "${TF_VAR_ec2_ami_id:-}" ]]; then
-            unset TF_VAR_ec2_ami_id
-          fi
-
-          plan_args=(-input=false -no-color -out=tfplan)
-          if [[ "${{ steps.mode.outputs.destroy_mode }}" == "true" ]]; then
-            plan_args+=(-destroy)
-          fi
-          terraform plan "${plan_args[@]}" | tee plan.txt
-
-      - name: Publish plan to job summary
-        if: always() && hashFiles('infra/terraform/plan.txt') != ''
-        run: |
-          {
-            echo "### Terraform Plan Output"
-            echo '```hcl'
-            tail -n 120 plan.txt
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload tfplan artifact
-        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.action != 'plan')
-        uses: actions/upload-artifact@v4
-        with:
-          name: tfplan
-          path: infra/terraform/tfplan
-          retention-days: 1
+        run: bash run-ci.sh
 
   apply:
     name: Terraform Apply
-    needs: plan
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.action != 'plan')
     runs-on: ubuntu-latest
     environment: infra-prod
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -177,6 +107,7 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_TO_ASSUME }}
           aws-region: ap-southeast-1
+          mask-aws-account-id: true
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
@@ -184,28 +115,24 @@ jobs:
           terraform_version: "~> 1.14.0"
           terraform_wrapper: false
 
+      - name: Terraform Format Check
+        run: terraform fmt -check -recursive
+
       - name: Terraform Init
         run: terraform init -input=false -backend-config="bucket=${{ vars.TF_STATE_BUCKET }}"
 
-      - name: Download tfplan artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: tfplan
-          path: infra/terraform
+      - name: Terraform Validate
+        run: terraform validate
 
-      - name: Terraform Apply (or Destroy)
-        run: terraform apply -input=false -auto-approve tfplan
-
-      - name: Publish Terraform outputs
-        if: success() && needs.plan.outputs.destroy_mode != 'true'
-        run: |
-          {
-            echo "### Terraform Outputs"
-            echo '```'
-            terraform output -no-color
-            echo '```'
-            echo
-            echo "**SSH hint:** \`$(terraform output -raw ssh_command_hint)\`"
-            echo
-            echo "**Public IP:** \`$(terraform output -raw ec2_public_ip)\`"
-          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Terraform Plan and Apply
+        env:
+          TF_ACTION: ${{ github.event_name == 'push' && 'apply' || inputs.action }}
+          AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
+          TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          TF_VAR_allowed_ssh_cidr: ${{ secrets.TF_VAR_allowed_ssh_cidr }}
+          TF_VAR_ec2_key_name: ${{ secrets.TF_VAR_ec2_key_name }}
+          TF_VAR_allowed_admin_cidr: ${{ secrets.TF_VAR_allowed_admin_cidr }}
+          TF_VAR_availability_zone: ${{ vars.TF_VAR_availability_zone }}
+          TF_VAR_ec2_ami_id: ${{ vars.TF_VAR_ec2_ami_id }}
+          TF_VAR_backup_bucket_name: ${{ vars.TF_VAR_backup_bucket_name }}
+        run: bash run-ci.sh

@@ -25,3 +25,12 @@ resource "aws_instance" "k3s_host" {
     Name = "${local.name_prefix}-k3s-host"
   }
 }
+
+resource "aws_eip" "k3s_host" {
+  domain   = "vpc"
+  instance = aws_instance.k3s_host.id
+
+  tags = {
+    Name = "${local.name_prefix}-eip"
+  }
+}

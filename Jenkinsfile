@@ -11,6 +11,11 @@ pipeline {
     buildDiscarder(logRotator(numToKeepStr: '20'))
   }
 
+  environment {
+    // Enable deletion only during a window without concurrent deployments or rollbacks.
+    DOCKERHUB_CLEANUP_APPLY = 'false'
+  }
+
   stages {
     stage('Checkout') {
       steps {
@@ -40,7 +45,8 @@ pipeline {
           env.IMAGE_TAG = "${env.ENV_NAME}-${env.GIT_SHA}"
           env.OVERLAY_DIR = "infra/gitops/overlays/${env.ENV_NAME}"
 
-          if (env.IS_PULL_REQUEST != 'true' && env.GIT_COMMIT_SUBJECT.contains('[skip ci]')) {
+          if (env.IS_PULL_REQUEST != 'true' &&
+              (env.GIT_COMMIT_SUBJECT.contains('[skip jenkins]') || env.GIT_COMMIT_SUBJECT.contains('[skip ci]'))) {
             env.SKIP_PIPELINE = 'true'
             echo 'Skipping CI-generated GitOps commit.'
           } else {
@@ -145,6 +151,11 @@ pipeline {
             }
           }
         }
+        stage('image retention') {
+          steps {
+            sh "python3 -m unittest discover -s tests -p 'test_dockerhub_cleanup.py'"
+          }
+        }
       }
     }
 
@@ -159,7 +170,7 @@ pipeline {
         }
         sh '''#!/bin/bash
           set -euo pipefail
-          trap 'docker compose -p "$COMPOSE_PROJECT_NAME" -f docker-compose.yml -f docker-compose.ci.yml down --volumes --remove-orphans || true' EXIT
+          trap 'docker compose -p "$COMPOSE_PROJECT_NAME" -f docker-compose.yml -f docker-compose.ci.yml down --volumes --remove-orphans --rmi local || true' EXIT
 
           docker compose -p "$COMPOSE_PROJECT_NAME" -f docker-compose.yml -f docker-compose.ci.yml \
             up -d --build --wait --wait-timeout 180 \
@@ -316,7 +327,7 @@ pipeline {
             fi
 
             git add ${env.OVERLAY_DIR}/kustomization.yaml
-            git commit -m "ci: deploy ${env.ENV_NAME} images ${env.IMAGE_TAG} [skip ci]"
+            git commit -m "ci: deploy ${env.ENV_NAME} images ${env.IMAGE_TAG} [skip jenkins]"
 
             ORIGIN_URL=\$(git config --get remote.origin.url)
             case "\$ORIGIN_URL" in
@@ -343,11 +354,35 @@ pipeline {
         }
       }
     }
+
+    stage('Docker Hub Retention') {
+      when {
+        expression { env.PUBLISH_ALLOWED == 'true' }
+      }
+      steps {
+        // A cleanup failure must not fail a release that has already been published.
+        catchError(buildResult: 'SUCCESS', stageResult: 'UNSTABLE') {
+          withCredentials([
+            usernamePassword(credentialsId: 'dockerhub', usernameVariable: 'DH_USER', passwordVariable: 'DH_PASS'),
+            string(credentialsId: 'github-api-token', variable: 'GH_API_TOKEN'),
+            file(credentialsId: 'dockerhub-cleanup-kubeconfig', variable: 'KUBECONFIG')
+          ]) {
+            sh 'python3 infra/scripts/dockerhub_cleanup.py'
+          }
+        }
+      }
+    }
   }
 
   post {
     always {
+      script {
+        if (env.IMAGE_TASK_SERVICE) {
+          sh "docker rmi ${env.IMAGE_TASK_SERVICE}:${env.IMAGE_TAG} ${env.IMAGE_STATUS_SERVICE}:${env.IMAGE_TAG} ${env.IMAGE_TASK_UI}:${env.IMAGE_TAG} || true"
+        }
+      }
       sh 'docker image prune -f || true'
+      sh 'docker builder prune -f --filter until=168h || true'
       cleanWs(deleteDirs: true, notFailBuild: true)
     }
   }

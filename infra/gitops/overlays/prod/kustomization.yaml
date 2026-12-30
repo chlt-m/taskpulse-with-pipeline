@@ -24,12 +24,12 @@ images:
   newTag: prod-f24df82a44b218622435c608401035bacf0e5dd0
 
 configMapGenerator:
-- literals:
-  - APP_ENV=prod
-  - LOG_LEVEL=info
-  - DB_HOST=postgres
-  - DB_PORT=5432
-  - DB_NAME=taskpulse
-  - TASK_SERVICE_URL=http://task-service:8000
-  - CORS_ORIGINS=https://app.example.com
-  name: taskpulse-config
+  - name: taskpulse-config
+    literals:
+      - APP_ENV=prod
+      - LOG_LEVEL=info
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_NAME=taskpulse
+      - TASK_SERVICE_URL=http://task-service:8000
+      - CORS_ORIGINS=https://app.cltdev.xyz

@@ -17,6 +17,7 @@
     - monitoring
     - external-secrets
     - ingress-nginx
+    - ingress-nginx-admin
     - cert-manager
   register: namespace_apply
   changed_when: "' created' in namespace_apply.stdout or ' configured' in namespace_apply.stdout"
@@ -133,6 +134,21 @@
   register: cluster_manifest_apply
   changed_when: "' created' in cluster_manifest_apply.stdout or ' configured' in cluster_manifest_apply.stdout"
 
+- name: Render Jenkins backend EndpointSlice
+  ansible.builtin.template:
+    src: jenkins-endpointslice.yaml.j2
+    dest: /tmp/taskpulse-jenkins-endpointslice.yaml
+    owner: root
+    group: root
+    mode: "0600"
+
+- name: Apply Jenkins backend EndpointSlice
+  ansible.builtin.command: kubectl apply -f /tmp/taskpulse-jenkins-endpointslice.yaml
+  environment:
+    KUBECONFIG: /etc/rancher/k3s/k3s.yaml
+  register: jenkins_endpoint_apply
+  changed_when: "' created' in jenkins_endpoint_apply.stdout or ' configured' in jenkins_endpoint_apply.stdout"
+
 - name: Copy Argo CD Application definitions
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../gitops/argocd/"
@@ -198,4 +214,5 @@
     - /tmp/taskpulse-cluster-issuer-prod.yaml
     - /tmp/taskpulse-cluster-secret-store.yaml
     - /tmp/taskpulse-namespace-isolation.yaml
+    - /tmp/taskpulse-jenkins-endpointslice.yaml
     - /tmp/taskpulse-argocd

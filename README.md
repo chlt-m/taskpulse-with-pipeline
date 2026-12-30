@@ -64,7 +64,7 @@
    - **Secret Scan (`Gitleaks`):** ตรวจสอบหา credential หรือ secret ที่อาจหลุดปะปนใน repository
    - **Build & Vulnerability Scan (`Docker` + `Trivy`):** สร้าง container image พร้อมสแกนหาช่องโหว่ (CVE) ก่อนนำไปใช้งาน
    - **Push Image:** ส่ง image ที่ผ่านเกณฑ์ขึ้น **Docker Hub** โดยติด tag ตาม environment และ commit SHA
-   - **Manifest Update:** อัปเดต image tag ใน GitOps overlay ของฝั่ง `uat` หรือ `prod`; commit ที่ Jenkins สร้างติด `[skip ci]` เพื่อไม่ให้ trigger pipeline วนซ้ำ
+   - **Manifest Update:** อัปเดต image tag ใน GitOps overlay ของฝั่ง `uat` หรือ `prod`; commit ที่ Jenkins สร้างติด `[skip jenkins]` เพื่อไม่ให้ Jenkins pipeline วนซ้ำ โดยไม่ข้าม GitHub Actions
 3. **Continuous Deployment — GitOps (ArgoCD):**
    - **ArgoCD** ตรวจจับการเปลี่ยนแปลงของ manifest ใน Git และทำการ sync สถานะลงสู่ `k3s` cluster ใน namespace ที่สอดคล้องกัน (`uat` หรือ `prod`)
    - หากเกิดปัญหาหลัง deploy สามารถทำ **Rollback** ได้โดยการ revert commit ใน Git เพื่อให้ ArgoCD คืนค่ากลับไปยังเวอร์ชันก่อนหน้า
@@ -97,6 +97,38 @@
 - **Config vs. Secret:** แยกค่า config ทั่วไปออกจากข้อมูลลับ โดยไม่เก็บ plain-text secret ลงใน Git และแยกค่าตาม environment (`uat` / `prod`)
 - **Docker Hub:** Jenkins ใช้ token สำหรับ push images ส่วน Kubernetes ใช้ read-only pull token ที่ External Secrets Operator ดึงจาก AWS SSM; ไม่ใช้ push token ใน cluster
 - **Backup & Restore:** สำรองข้อมูล PostgreSQL เป็นไฟล์บีบอัดส่งขึ้น S3 ตามรอบเวลา ส่วนการ restore ทำแบบ manual พร้อมซ้อมกู้คืนเพื่อป้องกันการเขียนทับข้อมูลสำคัญโดยไม่ตั้งใจ
+
+### Terraform workflow
+
+PR ตรวจ format และ validate โดยไม่ใช้ AWS credentials; การสั่ง `plan` เองจะไม่ apply
+ส่วน push ไป `main` และการสั่ง `apply`/`destroy` จะใช้ environment `infra-prod`:
+ตั้ง Required reviewers เพื่ออนุมัติ **ก่อน** สร้าง plan และ apply ใน job เดียวกัน
+จึงไม่สามารถตรวจ plan ของ run นั้นก่อนอนุมัติได้ หากต้องการตรวจรายละเอียดให้รัน
+plan ในเครื่องที่ปลอดภัยก่อน ไฟล์ plan จะไม่ถูกอัปโหลดเป็น artifact และ logs
+จะไม่แสดง plan หรือ outputs เมื่อ plan/apply ล้มเหลวให้ตรวจ diagnostics และ state
+ในเครื่องที่ปลอดภัย เพราะ apply อาจเปลี่ยนทรัพยากรไปแล้วบางส่วน
+หลัง apply ดู IP ด้วย `terraform output -raw ec2_public_ip` จากเครื่องที่ตั้งค่า
+remote backend และมีสิทธิ์เข้าถึง state
+
+### Docker Hub retention
+
+Jenkins ตรวจ tag ใน Git และ workload จริงใน `uat`/`prod` ก่อนเสนอรายการลบ
+โดยเก็บ 10 release ล่าสุดต่อ environment และตรวจซ้ำก่อนลบแต่ละ tag หากอ่าน
+cluster ไม่ได้หรือไม่พบ Deployment ของแอปครบ จะหยุดโดยไม่เริ่มลบ
+
+หลัง sync cluster manifests ให้ผู้ดูแลสร้าง kubeconfig สำหรับ ServiceAccount
+`cicd/dockerhub-cleanup` และเพิ่มเป็น Jenkins **Secret file** credential ชื่อ
+`dockerhub-cleanup-kubeconfig` โดยใช้ API server ที่ Jenkins เข้าถึงได้และ CA ที่ถูกต้อง
+RBAC ที่จัดเตรียมไว้ให้อ่านรายการ workload ได้เฉพาะ `uat` และ `prod`;
+อย่าใช้ kubeconfig ของ cluster admin หรือเก็บ token ลง Git/log ตรวจอายุและต่ออายุ
+credential ตามวิธีที่ผู้ดูแล cluster เลือก หาก credential ขาดหรือหมดอายุ cleanup
+จะล้มเหลวโดยไม่เริ่มลบ แต่ release ที่ publish แล้วจะไม่ถูกยกเลิก Credential
+`dockerhub` ต้องมีสิทธิ์ Delete ด้วยเมื่อเปิดการลบจริง
+
+ค่า `DOCKERHUB_CLEANUP_APPLY` ใน Jenkinsfile เริ่มต้นเป็น `false` (dry-run)
+เพราะการอ่านสถานะกับการลบไม่ใช่ transaction เดียวกัน หากต้องการลบจริง ต้องหยุด
+deploy/rollback ทั้ง UAT และ Prod ตลอดช่วง cleanup ตรวจรายการ dry-run แล้วจึงเปิด
+ค่าเป็น `true` สำหรับช่วงนั้น และเปลี่ยนกลับเป็น `false` หลังเสร็จ
 
 ---
 

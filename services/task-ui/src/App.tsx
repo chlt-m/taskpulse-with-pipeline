@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { isLoggedIn } from "./api/client";
+import { LoginForm } from "./components/LoginForm";
 import { SummaryCards } from "./components/SummaryCards";
 import { TaskForm } from "./components/TaskForm";
 import { TaskList } from "./components/TaskList";
@@ -12,6 +15,11 @@ const FILTERS: Array<{ label: string; value: TaskStatus | undefined }> = [
 ];
 
 export function App() {
+  const [loggedIn, setLoggedIn] = useState(isLoggedIn);
+  return loggedIn ? <Dashboard /> : <LoginForm onLogin={() => setLoggedIn(true)} />;
+}
+
+function Dashboard() {
   const { tasks, summary, filter, setFilter, loading, error, addTask, changeStatus, removeTask } =
     useTasks();
 
