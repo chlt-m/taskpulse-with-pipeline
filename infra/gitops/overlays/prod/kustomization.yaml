@@ -15,21 +15,21 @@ labels:
 images:
 - name: taskpulse-status-service
   newName: zck123/taskpulse-status-service
-  newTag: prod-f24df82a44b218622435c608401035bacf0e5dd0
+  newTag: prod-53b34b2abbae45155e3451e1f10f019db9345a2e
 - name: taskpulse-task-service
   newName: zck123/taskpulse-task-service
-  newTag: prod-f24df82a44b218622435c608401035bacf0e5dd0
+  newTag: prod-53b34b2abbae45155e3451e1f10f019db9345a2e
 - name: taskpulse-task-ui
   newName: zck123/taskpulse-task-ui
-  newTag: prod-f24df82a44b218622435c608401035bacf0e5dd0
+  newTag: prod-53b34b2abbae45155e3451e1f10f019db9345a2e
 
 configMapGenerator:
-  - name: taskpulse-config
-    literals:
-      - APP_ENV=prod
-      - LOG_LEVEL=info
-      - DB_HOST=postgres
-      - DB_PORT=5432
-      - DB_NAME=taskpulse
-      - TASK_SERVICE_URL=http://task-service:8000
-      - CORS_ORIGINS=https://app.cltdev.xyz
+- literals:
+  - APP_ENV=prod
+  - LOG_LEVEL=info
+  - DB_HOST=postgres
+  - DB_PORT=5432
+  - DB_NAME=taskpulse
+  - TASK_SERVICE_URL=http://task-service:8000
+  - CORS_ORIGINS=https://app.cltdev.xyz
+  name: taskpulse-config
