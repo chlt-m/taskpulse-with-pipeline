@@ -4,32 +4,32 @@ kind: Kustomization
 namespace: uat
 
 resources:
-  - ../../base
-  - external-secret.yaml
-  - ingress.yaml
+- ../../base
+- external-secret.yaml
+- ingress.yaml
 
 labels:
-  - pairs:
-      app.kubernetes.io/environment: uat
+- pairs:
+    app.kubernetes.io/environment: uat
 
 images:
-  - name: taskpulse-status-service
-    newName: zck123/taskpulse-status-service
-    newTag: uat-22f665e69f228e20ae612101a625c853d7bbdb77
-  - name: taskpulse-task-service
-    newName: zck123/taskpulse-task-service
-    newTag: uat-22f665e69f228e20ae612101a625c853d7bbdb77
-  - name: taskpulse-task-ui
-    newName: zck123/taskpulse-task-ui
-    newTag: uat-22f665e69f228e20ae612101a625c853d7bbdb77
+- name: taskpulse-status-service
+  newName: zck123/taskpulse-status-service
+  newTag: uat-7127000c1f4f3ec3d269522e2cb7aaaf3dc69fdc
+- name: taskpulse-task-service
+  newName: zck123/taskpulse-task-service
+  newTag: uat-7127000c1f4f3ec3d269522e2cb7aaaf3dc69fdc
+- name: taskpulse-task-ui
+  newName: zck123/taskpulse-task-ui
+  newTag: uat-7127000c1f4f3ec3d269522e2cb7aaaf3dc69fdc
 
 configMapGenerator:
-  - literals:
-    - APP_ENV=uat
-    - LOG_LEVEL=debug
-    - DB_HOST=postgres
-    - DB_PORT=5432
-    - DB_NAME=taskpulse
-    - TASK_SERVICE_URL=http://task-service:8000
-    - CORS_ORIGINS=https://uat.cltdev.xyz
-    name: taskpulse-config
+- literals:
+  - APP_ENV=uat
+  - LOG_LEVEL=debug
+  - DB_HOST=postgres
+  - DB_PORT=5432
+  - DB_NAME=taskpulse
+  - TASK_SERVICE_URL=http://task-service:8000
+  - CORS_ORIGINS=https://uat.cltdev.xyz
+  name: taskpulse-config
