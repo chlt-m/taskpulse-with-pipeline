@@ -70,11 +70,13 @@ data "aws_iam_policy_document" "github_actions_permissions" {
     resources = ["${aws_s3_bucket.tfstate.arn}/*"]
   }
 
-  # EC2 host, AMI lookups, security groups, tags, volumes
+  # EC2 host, Elastic IP, AMI lookups, security groups, tags, volumes
   statement {
     sid    = "EC2Manage"
     effect = "Allow"
     actions = [
+      "ec2:AllocateAddress",
+      "ec2:AssociateAddress",
       "ec2:AuthorizeSecurityGroupEgress",
       "ec2:AuthorizeSecurityGroupIngress",
       "ec2:CreateSecurityGroup",
@@ -82,10 +84,12 @@ data "aws_iam_policy_document" "github_actions_permissions" {
       "ec2:DeleteSecurityGroup",
       "ec2:DeleteTags",
       "ec2:Describe*",
+      "ec2:DisassociateAddress",
       "ec2:ModifyInstanceAttribute",
       "ec2:ModifyNetworkInterfaceAttribute",
       "ec2:ModifySecurityGroupRules",
       "ec2:ModifyVolume",
+      "ec2:ReleaseAddress",
       "ec2:RevokeSecurityGroupEgress",
       "ec2:RevokeSecurityGroupIngress",
       "ec2:RunInstances",

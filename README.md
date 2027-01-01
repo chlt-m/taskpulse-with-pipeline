@@ -105,8 +105,7 @@ PR ตรวจ format และ validate โดยไม่ใช้ AWS creden
 ตั้ง Required reviewers เพื่ออนุมัติ **ก่อน** สร้าง plan และ apply ใน job เดียวกัน
 จึงไม่สามารถตรวจ plan ของ run นั้นก่อนอนุมัติได้ หากต้องการตรวจรายละเอียดให้รัน
 plan ในเครื่องที่ปลอดภัยก่อน ไฟล์ plan จะไม่ถูกอัปโหลดเป็น artifact และ logs
-จะไม่แสดง plan หรือ outputs แต่เมื่อ plan/apply ล้มเหลวจะเผยแพร่ diagnostics จาก stderr
-ใน Actions logs ซึ่งอาจมีข้อมูลอ่อนไหว ควรจำกัดสิทธิ์เข้าถึง logs และตรวจ state
+จะไม่แสดง plan หรือ outputs เมื่อ plan/apply ล้มเหลวให้ตรวจ diagnostics และ state
 ในเครื่องที่ปลอดภัย เพราะ apply อาจเปลี่ยนทรัพยากรไปแล้วบางส่วน
 หลัง apply ดู IP ด้วย `terraform output -raw ec2_public_ip` จากเครื่องที่ตั้งค่า
 remote backend และมีสิทธิ์เข้าถึง state

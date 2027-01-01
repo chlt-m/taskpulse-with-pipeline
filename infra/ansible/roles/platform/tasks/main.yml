@@ -166,15 +166,26 @@
 
 - name: Install TaskPulse backup script
   ansible.builtin.copy:
-    src: "{{ playbook_dir }}/../scripts/backup.sh"
+    content: >-
+      {{ lookup('ansible.builtin.file', playbook_dir ~ '/../scripts/backup.sh', rstrip=False) | regex_replace('\r', '') }}
     dest: /usr/local/bin/taskpulse-backup.sh
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install TaskPulse restore script
+  ansible.builtin.copy:
+    content: >-
+      {{ lookup('ansible.builtin.file', playbook_dir ~ '/../scripts/restore.sh', rstrip=False) | regex_replace('\r', '') }}
+    dest: /usr/local/bin/taskpulse-restore.sh
     owner: root
     group: root
     mode: "0755"
 
 - name: Install TaskPulse backup cron template source
   ansible.builtin.copy:
-    src: "{{ playbook_dir }}/../scripts/taskpulse-backup.cron"
+    content: >-
+      {{ lookup('ansible.builtin.file', playbook_dir ~ '/../scripts/taskpulse-backup.cron', rstrip=False) | regex_replace('\r', '') }}
     dest: /usr/local/bin/taskpulse-backup.cron
     owner: root
     group: root
@@ -192,8 +203,9 @@
     force: false
 
 - name: Install PostgreSQL backup cron
-  ansible.builtin.template:
-    src: taskpulse-backup.cron.j2
+  ansible.builtin.copy:
+    content: >-
+      {{ lookup('ansible.builtin.file', role_path ~ '/templates/taskpulse-backup.cron.j2', rstrip=False) | regex_replace('\r', '') }}
     dest: /etc/cron.d/taskpulse-backup
     owner: root
     group: root

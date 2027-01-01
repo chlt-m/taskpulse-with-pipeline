@@ -26,6 +26,7 @@ on:
         type: choice
         options:
           - plan
+          - plan-destroy
           - apply
           - destroy
 
@@ -45,7 +46,7 @@ defaults:
 jobs:
   plan:
     name: Terraform Plan
-    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.action == 'plan')
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && (inputs.action == 'plan' || inputs.action == 'plan-destroy'))
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -82,7 +83,7 @@ jobs:
       - name: Terraform Plan
         if: github.event_name != 'pull_request'
         env:
-          TF_ACTION: plan
+          TF_ACTION: ${{ inputs.action == 'plan-destroy' && 'plan-destroy' || 'plan' }}
           AWS_ROLE_TO_ASSUME: ${{ secrets.AWS_ROLE_TO_ASSUME }}
           TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
           TF_VAR_allowed_ssh_cidr: ${{ secrets.TF_VAR_allowed_ssh_cidr }}
@@ -95,7 +96,7 @@ jobs:
 
   apply:
     name: Terraform Apply
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.action != 'plan')
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.action == 'apply' || inputs.action == 'destroy'))
     runs-on: ubuntu-latest
     environment: infra-prod
     steps:
