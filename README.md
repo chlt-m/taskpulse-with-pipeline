@@ -16,9 +16,9 @@
 แอปพลิเคชันตัวอย่างที่ใช้ทดสอบ pipeline และการทำงานของระบบจริงในโปรเจกต์นี้คือ **TaskPulse Mini** ระบบจัดการรายการงานขนาดเล็กที่ออกแบบให้เบา เหมาะกับพอร์ตสาย DevOps และแยกส่วนการทำงานชัดเจน
 
 ### 1. โครงสร้าง Services
-- **Frontend (`task-ui`):** สร้างด้วย **React + TypeScript** build เป็น static bundle แล้วเสิร์ฟผ่าน **Nginx** (พอร์ต `80` ภายใน container) แสดงรายการงานและสถานะสรุปผ่าน API
+- **Frontend (`task-ui`):** สร้างด้วย **React + TypeScript** build เป็น static bundle แล้วเสิร์ฟผ่าน **Nginx** (พอร์ต `8080` ภายใน container) แสดงรายการงานและสถานะสรุปผ่าน API
 - **Backend Service 1 (`task-service`):** สร้างด้วย **Python (FastAPI)** (พอร์ต `8000`) รับผิดชอบ CRUD รายการงาน (สร้าง/ดู/อัปเดตสถานะ/ลบงาน) และเชื่อมต่อกับ **PostgreSQL**
-- **Backend Service 2 (`status-service`):** สร้างด้วย **Python (FastAPI)** (พอร์ต `8001`) รับผิดชอบสรุปจำนวนงานแยกตามสถานะ (`todo`, `in_progress`, `done`) และรับการเรียกจาก `task-service` หรือ Frontend เพื่อแสดงภาพรวมว่ามี microservices แยกส่วนกันทำงานจริง
+- **Backend Service 2 (`status-service`):** สร้างด้วย **Python (FastAPI)** (พอร์ต `8001`) รับผิดชอบสรุปจำนวนงานแยกตามสถานะ (`todo`, `in_progress`, `done`) โดยเรียกข้อมูลจาก `task-service` และส่งผลให้ Frontend
 
 ### 2. Health Check & Probes
 - ทุก backend service มี endpoint `GET /health` ที่คืนค่า HTTP `200` (`{"status": "ok"}`)
@@ -45,15 +45,15 @@
 
   task-service (Backend Service 1 — Python FastAPI, พอร์ต 8000):
 
-  หน้าที่: จัดการข้อมูลหลัก (CRUD) ของรายการงาน (todo, in_progress, done) เชื่อมต่อกับฐานข้อมูล PostgreSQL และส่งต่อหรือทำงานร่วมกับ status-service
+  หน้าที่: จัดการข้อมูลหลัก (CRUD) ของรายการงาน (todo, in_progress, done) เชื่อมต่อกับฐานข้อมูล PostgreSQL และให้ status-service เรียกข้อมูล
 
-  Endpoint หลัก: GET /tasks, POST /tasks, PATCH /tasks/{id}, DELETE /tasks/{id}, GET /health
+  Endpoint หลัก: GET /api/v1/tasks, POST /api/v1/tasks, PATCH /api/v1/tasks/{id}, DELETE /api/v1/tasks/{id}, GET /health
 
   status-service (Backend Service 2 — Python FastAPI, พอร์ต 8001):
 
-  หน้าที่: คำนวณและสรุปจำนวนงานแยกตามสถานะ เพื่อส่งให้หน้าบ้านแสดงผล (รับทราฟฟิกผ่าน Ingress หรือการเรียกภายใน cluster จาก task-service)
+  หน้าที่: เรียก task-service เพื่อคำนวณและสรุปจำนวนงานแยกตามสถานะ แล้วส่งให้หน้าบ้านแสดงผลผ่าน Nginx
 
-  Endpoint หลัก: GET /summary, GET /health
+  Endpoint หลัก: GET /api/v1/summary, GET /health
 
   postgres (Database — PostgreSQL):
 
@@ -64,7 +64,7 @@
 # Cloud-Native & GitOps Microservices Portfolio Project
 
 ## ภาพรวมโปรเจกต์ (Project Overview)
-โปรเจกต์นี้จำลองระบบปฏิบัติการและส่งมอบซอฟต์แวร์ (Software Delivery & Operations) แบบครบวงจรสำหรับแอปพลิเคชัน Microservices ขนาดเล็กที่ประกอบด้วย **React + TypeScript** และ **Python (FastAPI/Flask)** โดยออกแบบสถาปัตยกรรมให้สอดคล้องกับข้อจำกัดด้านงบประมาณและทรัพยากร (รันบน **AWS EC2 เพียง 1 เครื่อง** ร่วมกับ **Amazon S3** และ **Docker Hub**)
+โปรเจกต์นี้จำลองระบบปฏิบัติการและส่งมอบซอฟต์แวร์ (Software Delivery & Operations) แบบครบวงจรสำหรับแอปพลิเคชัน Microservices ขนาดเล็กที่ประกอบด้วย **React + TypeScript** และ **Python (FastAPI)** โดยออกแบบสถาปัตยกรรมให้สอดคล้องกับข้อจำกัดด้านงบประมาณและทรัพยากร (รันบน **AWS EC2 เพียง 1 เครื่อง** ร่วมกับ **Amazon S3** และ **Docker Hub**)
 
 ระบบแยกสภาพแวดล้อม **UAT** และ **Production** ออกจากกันผ่านการแยก Branch ของโค้ด, การแยก Namespace และ Ingress บน Kubernetes (`k3s`) รวมถึงใช้แนวทาง **GitOps** ผ่าน **ArgoCD** เพื่อให้สถานะของระบบบน cluster สอดคล้องกับ Git repository อย่างตรวจสอบย้อนกลับได้
 
@@ -73,7 +73,7 @@
 ## Pipeline Flow (CI / DevSecOps / GitOps CD)
 
 1. **Source & Branching:**
-   - Developer push หรือ merge โค้ดเข้า branch `dev` เพื่อ deploy ไป UAT หรือ branch `main` เพื่อปล่อยขึ้น Production
+   - PR เข้า `dev` หรือ `main` ผ่านการตรวจโดยไม่ publish; push เข้า `dev` สามารถ publish ไป UAT ได้ ส่วน `main` ต้องสัมพันธ์กับ PR ที่ merge แล้วก่อน publish ไป Production
 2. **Continuous Integration & DevSecOps (Jenkins):**
    - **Secret Scan (`Gitleaks`):** ตรวจสอบหา credential หรือ secret ที่อาจหลุดปะปนใน repository
    - **Build & Vulnerability Scan (`Docker` + `Trivy`):** สร้าง container image พร้อมสแกนหาช่องโหว่ (CVE) ก่อนนำไปใช้งาน
