@@ -11,9 +11,9 @@ set -euo pipefail
 
 BACKUP_ENV_FILE="${BACKUP_ENV_FILE:-/etc/taskpulse/backup.env}"
 BACKUP_BUCKET="${BACKUP_BUCKET:-}"
-PG_LABEL="${PG_LABEL:-app=postgres}"
-PG_DB="${PG_DB:-taskpulse}"
-PG_USER="${PG_USER:-taskpulse_user}"
+PG_LABEL="${PG_LABEL:-app.kubernetes.io/name=postgres}"
+PG_DB="${PG_DB:-}"
+PG_USER="${PG_USER:-}"
 PG_DATA_UID="${PG_DATA_UID:-70}"
 PG_DATA_GID="${PG_DATA_GID:-70}"
 AWS_REGION="${AWS_REGION:-}"
@@ -37,9 +37,9 @@ load_backup_env() {
     set +a
   fi
   BACKUP_BUCKET="${BACKUP_BUCKET:-}"
-  PG_LABEL="${PG_LABEL:-app=postgres}"
-  PG_DB="${PG_DB:-taskpulse}"
-  PG_USER="${PG_USER:-taskpulse_user}"
+  PG_LABEL="${PG_LABEL:-app.kubernetes.io/name=postgres}"
+  PG_DB="${PG_DB:-}"
+  PG_USER="${PG_USER:-}"
   PG_DATA_UID="${PG_DATA_UID:-70}"
   PG_DATA_GID="${PG_DATA_GID:-70}"
   AWS_REGION="${AWS_REGION:-}"
@@ -52,6 +52,8 @@ require_tools() {
   command -v aws >/dev/null 2>&1 || die "aws CLI not found"
   command -v gzip >/dev/null 2>&1 || die "gzip not found"
   command -v tar >/dev/null 2>&1 || die "tar not found"
+  command -v python3 >/dev/null 2>&1 || die "python3 not found"
+  command -v flock >/dev/null 2>&1 || die "flock not found"
 }
 
 s3_region_args() {
@@ -81,6 +83,20 @@ find_postgres_pod() {
     -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
   [[ -n "${pod}" ]] || return 1
   printf '%s' "${pod}"
+}
+
+# Unless overridden, use the user/database the namespace's postgres pod was configured with
+resolve_pg_identity() {
+  local ns="$1"
+  local pod="$2"
+  if [[ -z "${PG_USER}" ]]; then
+    PG_USER="$(kubectl -n "${ns}" exec "${pod}" -- printenv POSTGRES_USER)" \
+      || die "Cannot read POSTGRES_USER from ${ns}/${pod}"
+  fi
+  if [[ -z "${PG_DB}" ]]; then
+    PG_DB="$(kubectl -n "${ns}" exec "${pod}" -- printenv POSTGRES_DB)" \
+      || die "Cannot read POSTGRES_DB from ${ns}/${pod}"
+  fi
 }
 
 # Returns owner kind/name for scale (Deployment, StatefulSet, or ReplicaSet->Deployment)
@@ -131,12 +147,10 @@ scale_workload() {
 
 wait_no_pods() {
   local ns="$1"
-  local i
+  local i pods
   for (( i = 0; i < 60; i++ )); do
-    local count
-    count="$(kubectl -n "${ns}" get pods -l "${PG_LABEL}" \
-      --no-headers 2>/dev/null | wc -l | tr -d ' ')"
-    if [[ "${count}" == "0" ]]; then
+    pods="$(kubectl -n "${ns}" get pods -l "${PG_LABEL}" -o name)"
+    if [[ -z "${pods}" ]]; then
       return 0
     fi
     sleep 2
@@ -254,9 +268,9 @@ select_kind() {
     printf '%s' "${arg}"
     return 0
   fi
-  echo "Restore type:"
-  echo "  1) dump      (logical SQL)"
-  echo "  2) physical (pg_basebackup tar)"
+  echo "Restore type:" >&2
+  echo "  1) dump      (logical SQL)" >&2
+  echo "  2) physical (pg_basebackup tar)" >&2
   local c
   c="$(prompt "Choose [1/2]: ")"
   case "${c}" in
@@ -272,9 +286,9 @@ select_namespace() {
     printf '%s' "${arg}"
     return 0
   fi
-  echo "Namespace:"
-  echo "  1) uat"
-  echo "  2) prod"
+  echo "Namespace:" >&2
+  echo "  1) uat" >&2
+  echo "  2) prod" >&2
   local c
   c="$(prompt "Choose [1/2] or type name: ")"
   case "${c}" in
@@ -298,19 +312,19 @@ select_source() {
 
   [[ -n "${BACKUP_BUCKET}" ]] || die "BACKUP_BUCKET is not set"
 
-  echo "Available ${kind} backups in s3://${BACKUP_BUCKET}/${ns}/${kind}/ :"
+  echo "Available ${kind} backups in s3://${BACKUP_BUCKET}/${ns}/${kind}/ :" >&2
   while IFS= read -r line; do
     [[ -n "${line}" ]] && sets+=("${line}")
   done < <(list_backup_sets "${ns}" "${kind}")
 
   if ((${#sets[@]} == 0)); then
-    echo "  (none listed — enter path, s3:// URI, or timestamp manually)"
+    echo "  (none listed — enter path, s3:// URI, or timestamp manually)" >&2
   else
     for i in "${!sets[@]}"; do
-      echo "  $((i + 1))) ${sets[$i]}"
+      echo "  $((i + 1))) ${sets[$i]}" >&2
     done
   fi
-  echo "Or enter: number | local path | s3://... | timestamp (YYYYMMDDTHHMMSSZ)"
+  echo "Or enter: number | local path | s3://... | timestamp (YYYYMMDDTHHMMSSZ)" >&2
 
   local choice
   choice="$(prompt "Select: ")"
@@ -326,89 +340,171 @@ select_source() {
   resolve_s3_uri "${ns}" "${kind}" "${choice}"
 }
 
+RESTORE_ARMED=0
+RESTORE_NS=""
+RESTORE_STATE=""
+RESTORE_TMP=""
+APP_WORKLOADS=(task-ui status-service task-service)
+
+restore_exit() {
+  local status=$?
+  trap - EXIT
+  if (( status != 0 && RESTORE_ARMED )); then
+    log "Restore failed. Keeping applications stopped and automatic sync disabled; state: ${RESTORE_STATE}" >&2
+    kubectl -n argocd patch application "app-${RESTORE_NS}" --type merge \
+      -p '{"spec":{"syncPolicy":{"automated":null}}}' >&2 \
+      || log "ERROR: could not disable Argo CD; intervene immediately" >&2
+    local app
+    for app in "${APP_WORKLOADS[@]}"; do
+      kubectl -n "${RESTORE_NS}" scale "deployment/${app}" --replicas=0 >&2 \
+        || log "ERROR: could not stop ${app}; intervene immediately" >&2
+    done
+  fi
+  if [[ -n "${RESTORE_TMP}" && -d "${RESTORE_TMP}" ]]; then
+    rm -rf -- "${RESTORE_TMP}"
+  fi
+  exit "${status}"
+}
+
+wait_no_app_pods() {
+  local ns="$1" app="$2" pods i
+  for ((i = 0; i < 60; i++)); do
+    pods="$(kubectl -n "${ns}" get pods -l "app.kubernetes.io/name=${app}" -o name)"
+    [[ -z "${pods}" ]] && return 0
+    sleep 2
+  done
+  die "Timed out waiting for ${app} pods to stop"
+}
+
+prepare_maintenance() {
+  local ns="$1" workload="$2" app replicas
+  [[ "${ns}" == uat || "${ns}" == prod ]] \
+    || die "Automated maintenance supports only uat and prod"
+  RESTORE_NS="${ns}"
+  umask 077
+  install -d -m 0700 /var/lib/taskpulse/restore-state
+  RESTORE_STATE="$(mktemp -d "/var/lib/taskpulse/restore-state/${ns}.XXXXXXXX")"
+  kubectl -n argocd get application "app-${ns}" -o json > "${RESTORE_STATE}/application.json"
+  python3 - "${RESTORE_STATE}/application.json" "${ns}" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    app = json.load(f)
+if app.get("spec", {}).get("destination", {}).get("namespace") != sys.argv[2]:
+    raise SystemExit("Argo CD application destination does not match namespace")
+if app.get("operation") or (app.get("status", {}).get("operationState") or {}).get("phase") in ("Running", "Terminating"):
+    raise SystemExit("Argo CD operation is in progress")
+PY
+  kubectl -n "${ns}" get hpa -o json | python3 -c '
+import json, sys
+items = json.load(sys.stdin)["items"]
+names = {"postgres", "task-ui", "task-service", "status-service"}
+if any(item["spec"]["scaleTargetRef"]["name"] in names for item in items):
+    raise SystemExit("An HPA controls a restore workload; disable it before restoring")
+'
+  : > "${RESTORE_STATE}/replicas"
+  for app in "${APP_WORKLOADS[@]}"; do
+    replicas="$(kubectl -n "${ns}" get "deployment/${app}" -o jsonpath='{.spec.replicas}')"
+    [[ "${replicas}" =~ ^[0-9]+$ ]] || die "Cannot determine replicas for ${app}"
+    printf '%s\t%s\n' "${app}" "${replicas}" >> "${RESTORE_STATE}/replicas"
+  done
+  replicas="$(kubectl -n "${ns}" get "${workload}" -o jsonpath='{.spec.replicas}')"
+  [[ "${replicas}" == 1 ]] || die "Postgres workload must have exactly one replica"
+  printf '%s\t%s\n' "${workload}" "${replicas}" > "${RESTORE_STATE}/postgres"
+  log "Recovery state saved in ${RESTORE_STATE}"
+}
+
+stop_applications() {
+  local ns="$1" app
+  RESTORE_ARMED=1
+  kubectl -n argocd patch application "app-${ns}" --type merge \
+    -p '{"spec":{"syncPolicy":{"automated":null}}}'
+  kubectl -n argocd get application "app-${ns}" -o json | python3 -c '
+import json, sys
+app = json.load(sys.stdin)
+if app.get("operation") or (app.get("status", {}).get("operationState") or {}).get("phase") in ("Running", "Terminating"):
+    raise SystemExit("Argo CD operation is still in progress")
+if app.get("spec", {}).get("syncPolicy", {}).get("automated") is not None:
+    raise SystemExit("Argo CD automatic sync is still enabled")
+'
+  for app in "${APP_WORKLOADS[@]}"; do
+    scale_workload "${ns}" "deployment/${app}" 0
+  done
+  for app in "${APP_WORKLOADS[@]}"; do
+    wait_no_app_pods "${ns}" "${app}"
+  done
+}
+
+resume_applications() {
+  local ns="$1" app replicas patch
+  for app in task-service status-service task-ui; do
+    replicas="$(awk -F '\t' -v app="${app}" '$1 == app {print $2}' "${RESTORE_STATE}/replicas")"
+    scale_workload "${ns}" "deployment/${app}" "${replicas}"
+    if (( replicas > 0 )); then
+      kubectl -n "${ns}" rollout status "deployment/${app}" --timeout=180s
+    fi
+    if [[ "${app}" == task-service ]] && (( replicas > 0 )); then
+      kubectl -n "${ns}" exec deployment/task-service -- python -c \
+        "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=10).read()"
+    fi
+  done
+  patch="$(python3 - "${RESTORE_STATE}/application.json" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    app = json.load(f)
+automated = app.get("spec", {}).get("syncPolicy", {}).get("automated")
+print(json.dumps({"spec": {"syncPolicy": {"automated": automated}}}))
+PY
+)"
+  kubectl -n argocd patch application "app-${ns}" --type merge -p "${patch}"
+  RESTORE_ARMED=0
+  log "Restore complete; application replicas and Argo CD sync policy restored"
+}
+
 restore_dump() {
-  local ns="$1"
-  local src="$2"
-  local pod tmp_dir local_file
-
-  pod="$(find_postgres_pod "${ns}")" || die "No Running postgres pod in ${ns} (label ${PG_LABEL})"
-  tmp_dir="$(mktemp -d)"
-  local_file="${tmp_dir}/restore.sql.gz"
-
-  log "Download ${src}"
-  download_to_tmp "${src}" "${local_file}"
-
-  echo
-  log "About to restore DUMP into ${ns}/${pod} database=${PG_DB}"
-  log "Source: ${src}"
-  confirm_yes
-
-  log "Streaming SQL into psql..."
-  gunzip -c "${local_file}" | kubectl -n "${ns}" exec -i "${pod}" -- \
-    psql -U "${PG_USER}" -d "${PG_DB}" -v ON_ERROR_STOP=1
-
-  rm -rf "${tmp_dir}"
-  log "Dump restore complete"
+  local ns="$1" pod="$2" file="$3" owner
+  [[ "${PG_DB}" != postgres && "${PG_DB}" != template0 && "${PG_DB}" != template1 ]] \
+    || die "Refusing to replace PostgreSQL system database ${PG_DB}"
+  owner="$(kubectl -n "${ns}" exec -i "${pod}" -- psql -X -U "${PG_USER}" -d template1 \
+    -v ON_ERROR_STOP=1 -v "db=${PG_DB}" -At <<'SQL'
+SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname = :'db';
+SQL
+)"
+  [[ -n "${owner}" ]] || die "Target database ${PG_DB} does not exist"
+  log "Dropping and recreating ${PG_DB}; active database connections will be terminated"
+  kubectl -n "${ns}" exec -i "${pod}" -- psql -X -U "${PG_USER}" -d template1 \
+    -v ON_ERROR_STOP=1 -v "db=${PG_DB}" -v "owner=${owner}" <<'SQL'
+SELECT format('DROP DATABASE %I WITH (FORCE)', :'db') \gexec
+SELECT format('CREATE DATABASE %I OWNER %I TEMPLATE template0', :'db', :'owner') \gexec
+SQL
+  gunzip -c "${file}" | kubectl -n "${ns}" exec -i "${pod}" -- \
+    psql -X -U "${PG_USER}" -d "${PG_DB}" -v ON_ERROR_STOP=1 --single-transaction
+  kubectl -n "${ns}" exec "${pod}" -- psql -X -U "${PG_USER}" -d "${PG_DB}" \
+    -v ON_ERROR_STOP=1 -c "SELECT 1 FROM public.tasks LIMIT 0"
 }
 
 restore_physical() {
-  local ns="$1"
-  local src="$2"
-  local pod workload host_path tmp_dir local_file
-
-  # Need pod briefly to discover owner + volume path, then scale down
-  pod="$(find_postgres_pod "${ns}")" || die "No Running postgres pod in ${ns} (label ${PG_LABEL})"
-  workload="$(postgres_owner "${ns}" "${pod}")" || die "Could not resolve Deployment/StatefulSet for ${pod}"
-  host_path="$(resolve_pgdata_host_path "${ns}" "${pod}")"
-  [[ -d "${host_path}" ]] || die "Host PGDATA path does not exist: ${host_path}"
-
-  tmp_dir="$(mktemp -d)"
-  local_file="${tmp_dir}/base.tar.gz"
-
-  log "Download ${src}"
-  download_to_tmp "${src}" "${local_file}"
-
-  echo
-  log "About to restore PHYSICAL backup into ${ns}"
-  log "  Workload:  ${workload}"
-  log "  Host path: ${host_path}"
-  log "  Source:    ${src}"
-  log "This stops postgres, wipes PGDATA, and extracts the tar."
-  confirm_yes
-
+  local ns="$1" workload="$2" host_path="$3" file="$4"
   scale_workload "${ns}" "${workload}" 0
   wait_no_pods "${ns}"
-
   log "Clearing ${host_path}"
   find "${host_path}" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
-
-  log "Extracting base backup into ${host_path}"
-  # pg_basebackup -Ft -z produces gzipped tar of PGDATA contents
-  tar -xzf "${local_file}" -C "${host_path}"
-
-  # Some basebackup tars nest a single top-level dir; flatten if needed
-  if [[ ! -f "${host_path}/PG_VERSION" ]]; then
-    local nested
-    nested="$(find "${host_path}" -mindepth 1 -maxdepth 1 -type d | head -n 1 || true)"
-    if [[ -n "${nested}" && -f "${nested}/PG_VERSION" ]]; then
-      log "Flattening nested directory $(basename "${nested}")"
-      shopt -s dotglob
-      mv "${nested}"/* "${host_path}/"
-      shopt -u dotglob
-      rmdir "${nested}" 2>/dev/null || rm -rf "${nested}"
-    fi
-  fi
-
-  [[ -f "${host_path}/PG_VERSION" ]] || die "PG_VERSION missing after extract — bad archive?"
-
+  tar --no-same-owner -xzf "${file}" -C "${host_path}"
+  [[ -f "${host_path}/PG_VERSION" ]] || die "PG_VERSION missing after extract"
   chown -R "${PG_DATA_UID}:${PG_DATA_GID}" "${host_path}"
   chmod 700 "${host_path}"
-
-  rm -rf "${tmp_dir}"
-
   scale_workload "${ns}" "${workload}" 1
   wait_pod_ready "${ns}"
-  log "Physical restore complete"
+}
+
+validate_physical_archive() {
+  python3 - "$1" <<'PY'
+import pathlib, sys, tarfile
+with tarfile.open(sys.argv[1], "r:gz") as archive:
+    for member in archive:
+        path = pathlib.PurePosixPath(member.name)
+        if path.is_absolute() or ".." in path.parts or not (member.isfile() or member.isdir()):
+            raise SystemExit(f"Unsafe or unsupported archive member: {member.name}")
+PY
 }
 
 usage() {
@@ -427,7 +523,7 @@ EOF
 }
 
 main() {
-  local kind ns src
+  local kind ns src pod workload host_path="" node archive_version server_version file
 
   load_backup_env
   require_tools
@@ -439,6 +535,10 @@ main() {
       ;;
   esac
 
+  install -d -m 0755 /run/taskpulse
+  exec 9>/run/taskpulse/db-maintenance.lock
+  flock -n 9 || die "Another backup or restore is running"
+
   kind="$(select_kind "${1:-}")"
   ns="$(select_namespace "${2:-}")"
   [[ -n "${ns}" ]] || die "Namespace required"
@@ -447,14 +547,63 @@ main() {
     die "BACKUP_BUCKET is not set (configure ${BACKUP_ENV_FILE}) or pass a local path / s3:// URI"
   fi
 
+  # Needed before select_source: a timestamp source builds the dump filename from PG_DB
+  pod="$(find_postgres_pod "${ns}")" || die "No Running postgres pod in ${ns} (label ${PG_LABEL})"
+  resolve_pg_identity "${ns}" "${pod}"
+  [[ -n "${PG_USER}" && -n "${PG_DB}" ]] || die "PostgreSQL user and database must not be empty"
+
   src="$(select_source "${ns}" "${kind}" "${3:-}")"
   log "Selected source: ${src}"
 
-  case "${kind}" in
-    dump)     restore_dump "${ns}" "${src}" ;;
-    physical) restore_physical "${ns}" "${src}" ;;
-    *)        die "Unknown kind: ${kind}" ;;
-  esac
+  workload="$(postgres_owner "${ns}" "${pod}")" || die "Cannot determine postgres workload"
+  [[ "${workload}" == deployment/postgres ]] \
+    || die "Automated maintenance requires deployment/postgres"
+  RESTORE_TMP="$(mktemp -d)"
+  trap restore_exit EXIT
+  file="${RESTORE_TMP}/backup.gz"
+  download_to_tmp "${src}" "${file}"
+  gzip -t "${file}" || die "Backup gzip integrity check failed"
+
+  if [[ "${kind}" == physical ]]; then
+    node="$(kubectl -n "${ns}" get pod "${pod}" -o jsonpath='{.spec.nodeName}')"
+    [[ "${node}" == "$(hostname)" || "${node}" == "$(hostname -s)" ]] \
+      || die "Physical restore must run on the postgres node (${node})"
+    host_path="$(resolve_pgdata_host_path "${ns}" "${pod}")"
+    [[ ! -L "${host_path}" ]] || die "PGDATA must not be a symbolic link"
+    host_path="$(realpath -e "${host_path}")"
+    [[ "$(basename "${host_path}")" == pgdata && -f "${host_path}/PG_VERSION" ]] \
+      || die "Unsafe or invalid PGDATA path: ${host_path}"
+    validate_physical_archive "${file}"
+    tar -tzf "${file}" > "${RESTORE_TMP}/archive-list"
+    if grep -Fxq 'PG_VERSION' "${RESTORE_TMP}/archive-list"; then
+      archive_version="$(tar -xOzf "${file}" PG_VERSION)"
+    elif grep -Fxq './PG_VERSION' "${RESTORE_TMP}/archive-list"; then
+      archive_version="$(tar -xOzf "${file}" ./PG_VERSION)"
+    else
+      die "Physical backup does not contain a root PG_VERSION"
+    fi
+    server_version="$(kubectl -n "${ns}" exec "${pod}" -- postgres --version)"
+    server_version="${server_version##* }"
+    [[ "${archive_version}" == "${server_version%%.*}" ]] \
+      || die "Physical backup and server PostgreSQL versions differ"
+  fi
+
+  prepare_maintenance "${ns}" "${workload}"
+  log "Destructive restore: type=${kind} namespace=${ns} database=${PG_DB}"
+  log "Source: ${src}; PostgreSQL workload: ${workload}"
+  [[ -z "${host_path}" ]] || log "PGDATA to be deleted: ${host_path}"
+  log "Application deployments will stop; existing database data will be replaced."
+  confirm_yes
+  stop_applications "${ns}"
+  if [[ "${kind}" == dump ]]; then
+    restore_dump "${ns}" "${pod}" "${file}"
+  else
+    restore_physical "${ns}" "${workload}" "${host_path}" "${file}"
+    pod="$(find_postgres_pod "${ns}")" || die "No Running postgres pod after restore"
+    kubectl -n "${ns}" exec "${pod}" -- psql -X -U "${PG_USER}" -d "${PG_DB}" \
+      -v ON_ERROR_STOP=1 -c "SELECT 1 FROM public.tasks LIMIT 0"
+  fi
+  resume_applications "${ns}"
 }
 
 main "$@"
