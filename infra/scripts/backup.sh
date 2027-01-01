@@ -16,9 +16,9 @@ CRON_DST="/etc/cron.d/taskpulse-backup"
 
 # Defaults (override via env or /etc/taskpulse/backup.env)
 BACKUP_BUCKET="${BACKUP_BUCKET:-}"
-PG_LABEL="${PG_LABEL:-app=postgres}"
-PG_DB="${PG_DB:-taskpulse}"
-PG_USER="${PG_USER:-taskpulse_user}"
+PG_LABEL="${PG_LABEL:-app.kubernetes.io/name=postgres}"
+PG_DB="${PG_DB:-}"
+PG_USER="${PG_USER:-}"
 PHYSICAL_KEEP="${PHYSICAL_KEEP:-3}"
 DUMP_KEEP="${DUMP_KEEP:-7}"
 NAMESPACES_DEFAULT=("uat" "prod")
@@ -43,9 +43,9 @@ load_backup_env() {
     set +a
   fi
   BACKUP_BUCKET="${BACKUP_BUCKET:-}"
-  PG_LABEL="${PG_LABEL:-app=postgres}"
-  PG_DB="${PG_DB:-taskpulse}"
-  PG_USER="${PG_USER:-taskpulse_user}"
+  PG_LABEL="${PG_LABEL:-app.kubernetes.io/name=postgres}"
+  PG_DB="${PG_DB:-}"
+  PG_USER="${PG_USER:-}"
   PHYSICAL_KEEP="${PHYSICAL_KEEP:-3}"
   DUMP_KEEP="${DUMP_KEEP:-7}"
   AWS_REGION="${AWS_REGION:-}"
@@ -57,6 +57,7 @@ require_tools() {
   command -v kubectl >/dev/null 2>&1 || die "kubectl not found"
   command -v aws >/dev/null 2>&1 || die "aws CLI not found"
   command -v gzip >/dev/null 2>&1 || die "gzip not found"
+  command -v flock >/dev/null 2>&1 || die "flock not found"
 }
 
 require_bucket() {
@@ -79,6 +80,20 @@ find_postgres_pod() {
     return 1
   fi
   printf '%s' "${pod}"
+}
+
+# Unless overridden, use the user/database the namespace's postgres pod was configured with
+resolve_pg_identity() {
+  local ns="$1"
+  local pod="$2"
+  if [[ -z "${PG_USER}" ]]; then
+    PG_USER="$(kubectl -n "${ns}" exec "${pod}" -- printenv POSTGRES_USER)" \
+      || die "Cannot read POSTGRES_USER from ${ns}/${pod}"
+  fi
+  if [[ -z "${PG_DB}" ]]; then
+    PG_DB="$(kubectl -n "${ns}" exec "${pod}" -- printenv POSTGRES_DB)" \
+      || die "Cannot read POSTGRES_DB from ${ns}/${pod}"
+  fi
 }
 
 timestamp_utc() {
@@ -134,6 +149,8 @@ backup_dump() {
     log "Skip dump for namespace '${ns}': no Running pod matching ${PG_LABEL}"
     return 0
   }
+  local PG_USER="${PG_USER}" PG_DB="${PG_DB}"
+  resolve_pg_identity "${ns}" "${pod}"
 
   stamp="$(timestamp_utc)"
   tmp_dir="$(mktemp -d)"
@@ -164,6 +181,8 @@ backup_physical() {
     log "Skip physical for namespace '${ns}': no Running pod matching ${PG_LABEL}"
     return 0
   }
+  local PG_USER="${PG_USER}" PG_DB="${PG_DB}"
+  resolve_pg_identity "${ns}" "${pod}"
 
   stamp="$(timestamp_utc)"
   tmp_dir="$(mktemp -d)"
@@ -210,9 +229,9 @@ install_cron() {
 # TaskPulse DB backup settings (do not commit real secrets here)
 BACKUP_BUCKET=taskpulse-db-backups-change-me-unique
 # AWS_REGION=ap-southeast-1
-# PG_LABEL=app=postgres
-# PG_DB=taskpulse
-# PG_USER=taskpulse_user
+# PG_LABEL=app.kubernetes.io/name=postgres
+# PG_DB and PG_USER default to each postgres pod's POSTGRES_DB / POSTGRES_USER.
+# Setting them here overrides every namespace.
 # PHYSICAL_KEEP=3
 # DUMP_KEEP=7
 # KUBECONFIG=/etc/rancher/k3s/k3s.yaml
@@ -261,6 +280,9 @@ main() {
     physical|dump|all)
       require_tools
       require_bucket
+      install -d -m 0755 /run/taskpulse
+      exec 9>/run/taskpulse/db-maintenance.lock
+      flock -n 9 || die "Another backup or restore is running"
       ;;
     -h|--help|help|"")
       usage
