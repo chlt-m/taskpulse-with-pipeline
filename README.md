@@ -2,10 +2,6 @@
 
 โปรเจกต์ตัวอย่างสำหรับศึกษา software delivery และ operations โดยใช้แอปจัดการงานขนาดเล็กกับ Terraform, Ansible, Jenkins, k3s และ Argo CD ตั้งแต่ทดสอบ สร้าง image ไปจนถึง GitOps และ monitoring
 
-> **สถานะ:** infrastructure และเซิร์ฟเวอร์เดิมถูกลบแล้ว repository นี้เป็น portfolio ไม่ใช่บริการออนไลน์ที่พร้อมใช้งาน การสร้างระบบขึ้นใหม่ต้องตรวจสอบและกำหนดค่าทรัพยากรด้วยตนเอง
->
-> **คำเตือน:** login ปัจจุบันเป็น Basic Auth สำหรับทดสอบใน Nginx เท่านั้น backend ไม่มี authentication ในตัว ไม่เหมาะกับข้อมูลจริงหรือการเปิดสู่สาธารณะ การใช้ cloud อาจมีค่าใช้จ่าย และคำสั่ง apply, destroy, sync หรือ restore อาจเปลี่ยนหรือลบข้อมูล
-
 - [คู่มือทดลองใช้งานบนเครื่อง](docs/getting-started.md)
 - [สถาปัตยกรรมและการส่งมอบ](docs/architecture.md)
 - [Jenkins pipeline](Jenkinsfile) และ [Terraform workflow](.github/workflows/terraform.yml)
@@ -209,3 +205,8 @@ taskpulse_with_pipeline/
 | **Gitleaks** | Secret scanner ป้องกันการหลุด credential/token ใน Git commit | Milestone 5 |
 | **Trivy** | Vulnerability scanner สำหรับตรวจสอบช่องโหว่ใน dependency และ Docker image | Milestone 5 |
 | **Prometheus + Loki + Alloy + Grafana** | เก็บ Metrics, Logs, ทำ Dashboard และส่ง Alert เข้า **Discord Webhook** | Milestone 6 |
+
+> **สถานะ:** infrastructure และเซิร์ฟเวอร์เดิมถูกลบแล้ว repository นี้เป็น portfolio ไม่ใช่บริการออนไลน์ที่พร้อมใช้งาน การสร้างระบบขึ้นใหม่ต้องตรวจสอบและกำหนดค่าทรัพยากรด้วยตนเอง
+>
+> **คำเตือน:** login ปัจจุบันเป็น Basic Auth สำหรับทดสอบใน Nginx เท่านั้น backend ไม่มี authentication ในตัว ไม่เหมาะกับข้อมูลจริงหรือการเปิดสู่สาธารณะ การใช้ cloud อาจมีค่าใช้จ่าย และคำสั่ง apply, destroy, sync หรือ restore อาจเปลี่ยนหรือลบข้อมูล
+
