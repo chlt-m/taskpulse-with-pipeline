@@ -5,6 +5,7 @@
 - [คู่มือทดลองใช้งานบนเครื่อง](docs/getting-started.md)
 - [สถาปัตยกรรมและการส่งมอบ](docs/architecture.md)
 - [Jenkins pipeline](Jenkinsfile) และ [Terraform workflow](.github/workflows/terraform.yml)
+- [แผนภาพ Pipeline และ Workflow (PDF)](PIPELINE%20DEVOPS.pdf)
 
 เนื้อหาด้านล่างเป็นภาพรวมเดิมของโปรเจกต์ ค่า domain, image และ resource อาจอ้างอิงสภาพแวดล้อมเก่า โปรดตรวจสอบ source และตั้งค่าใหม่ก่อนใช้งาน
 
